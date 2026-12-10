@@ -51,24 +51,46 @@ Research questions the code must answer (from the thesis):
 |---|---|---|
 | `eventId` | long | unique, monotonically increasing per generator run |
 | `type` | enum `VOICE`, `SMS`, `DATA` | mix configurable, e.g. 30/40/30 |
-| `msisdn` | string | subscriber number; Kafka key; ~100k-1M subscribers, Zipf-like popularity |
+| `msisdn` | string | subscriber number; Kafka key; ~100k-1M subscribers, Zipf-like popularity; `"999"` + 9-digit subscriber index |
 | `eventTime` | long (epoch micros) | when the usage happened |
 | `scheduledSendTime` | long (epoch micros) | intended send time, used for latency |
 | `durationSec` / `bytes` / `smsCount` | numbers | depending on type |
-| `cellId`, `imsi`, ... | strings | realistic extra fields |
-| `padding` | bytes | to reproduce the message size distribution |
+| `cellId`, `imsi` | strings | realistic extra fields; `imsi` = `"00101"` + 10-digit index (test network) |
+| `padding` | ASCII string | brings the *whole serialized message* to its target size (see below) |
 
-- Codec: JSON via Jackson, one shared `EventCodec` used by all variants (Kafka `Serde`, Pekko and plain
-  clients all wrap it). The choice is documented as a constant factor for all variants.
+The record is flat (one JSON schema for all types); only the usage field of the event's type is > 0.
+Other records in `common.model`: `RatedEvent` (event ids, times, usage amounts, `tariffPlanId`, `costMicros`;
+no padding), `UsageAggregate` (msisdn, window start/end, event count, sums), `DeadLetter` (`eventId` or 0,
+`RejectReason`, detail, original payload in Base64). Money is a `long` in micro-units (exact, deterministic).
+
+- Codec: JSON via Jackson 3, one shared `EventCodec` used by all variants. All mapper features that affect
+  the format are set explicitly. The choice is documented as a constant factor for all variants.
+- Message size: `EventCodec.padToSize(event, target)` sets `padding` = target - size of the message without
+  padding, so the serialized message is exactly `target` bytes (empty padding if the rest is already larger).
+- Kafka adapters: `common.kafka.JsonSerdes` (Kafka `Serializer`/`Deserializer` over `EventCodec`), with
+  `kafka-clients` as `compileOnly` in `common`. All three variants use the same Kafka interfaces (Kafka Streams
+  builds its `Serde` from them), so there is exactly one implementation.
+- The input topic is consumed as raw `byte[]` by every variant; decoding is part of `EventProcessor`, so
+  malformed input reaches `dead-letter` identically (no Kafka Streams deserialization exception handler).
 - Invalid events (configurable share, e.g. 0.5%) are generated on purpose to exercise validation.
 
 ### Processing steps (pure functions in `common`, no framework dependencies)
 
-1. **Parse and validate**: decode, check required fields and ranges; invalid -> `dead-letter`.
+Steps 1-3 are composed in one class, `EventProcessor.process(byte[]) -> Rated | Rejected(DeadLetter)`.
+Pipelines only call it and route the result, so the order of steps and the dead-letter rules cannot differ.
+
+1. **Parse and validate**: decode, check required fields and ranges; invalid -> `dead-letter` with a
+   `RejectReason` (`MALFORMED_PAYLOAD`, `MISSING_FIELD`, `OUT_OF_RANGE`, `INCONSISTENT_USAGE`,
+   `UNKNOWN_SUBSCRIBER`). The validator never reads the system clock.
 2. **Enrich**: look up the subscriber's tariff plan in reference data. Reference data is generated
    deterministically from a seed and loaded in memory at startup by every variant (same data, same
-   lookup class). Unknown subscriber -> `dead-letter`.
-3. **Rate**: compute the cost of the event from the tariff (small, deterministic CPU work).
+   lookup class). Unknown subscriber -> `dead-letter`. `ReferenceDataConfig` = seed, subscriber count,
+   tariff plan count, peak hours. Compact layout: msisdn/imsi follow from the subscriber index, only the plan
+   of each subscriber is stored (`byte[]`), ~1 MB per million subscribers.
+3. **Rate**: compute the cost of the event from the tariff (small, deterministic CPU work): voice per second
+   (price per minute / 60, rounded up), SMS per message, data per started MiB, plus the plan's peak surcharge
+   if `eventTime` falls into the configured peak hours (default 08:00-20:00 UTC). The `Rater` depends only on
+   event fields, never on the system clock; the generator computes expected totals with the same `Rater`.
 4. **Output rated event** to `rated-events` (one output record per valid input record; this topic is
    used for per-event latency).
 5. **Aggregate**: per `msisdn`, tumbling event-time windows of 60 s (configurable), sums of duration,
@@ -76,6 +98,16 @@ Research questions the code must answer (from the thesis):
    max event time seen - allowed lateness, default 5 s). The aggregation function itself is in `common`;
    each variant keeps window state in its idiomatic way (Kafka Streams windowed store, in-memory maps in
    Pekko and virtual threads). The difference in state durability is part of what the thesis compares.
+   Window semantics, identical in all variants (`common.window`):
+   - windows are [start, start + size), aligned to the epoch; size and lateness are whole milliseconds
+     (`WindowConfig`), so Kafka Streams' millisecond timestamps give the same decisions;
+   - one shared `allowedLateness` setting = the Kafka Streams grace period;
+   - watermark per input partition (= Kafka Streams stream time per task), advanced by rated events only;
+     per event first advance the watermark, then check lateness (`WatermarkTracker`);
+   - a window is closed when `windowEnd <= watermark`; a late event (its window closed) is still rated and
+     written to `rated-events`, but dropped from aggregation and counted in the metric
+     `pipeline.late.events.dropped` (`MetricNames.LATE_EVENTS_DROPPED`, same name in every variant), so the
+     collector can account for it when checking aggregate totals.
 
 ## 4. Generator (`generator`)
 
@@ -190,6 +222,20 @@ Record every decision that affects the comparison here (date, decision, reason).
 - 2026-12-10 (Phase 0): Pekko is used through its Scala 3 artifacts (`_3`); only the Java DSL is used.
 - 2026-12-10 (Phase 0): broker runs with `auto.create.topics.enable=false` and no volume; topics are
   created explicitly (same partitions/config for every variant) before each run.
+- 2026-12-10 (Phase 1): `padding` is an ASCII string, and the configured message size is the size of the
+  whole serialized message (padding = target - size of the other fields). Reason: exact, reproducible sizes;
+  `byte[]` padding would be Base64 in JSON (+33 % and extra encoding work).
+- 2026-12-10 (Phase 1): late events are dropped from aggregation and counted, identically in all variants:
+  one `allowedLateness` setting (= Kafka Streams grace), watermark per partition (= stream time), metric
+  `pipeline.late.events.dropped` everywhere. Reason: this is what Kafka Streams does natively; sending late
+  events to `dead-letter` cannot be done the same way in Kafka Streams.
+- 2026-12-10 (Phase 1): peak hours are configurable in `ReferenceDataConfig` (default 08:00-20:00 UTC).
+  The `Rater` uses only `eventTime`, never the system clock, and the generator uses the same `Rater` for
+  expected totals. Reason: deterministic, reproducible costs that the collector can verify.
+- 2026-12-10 (Phase 1): `EventProcessor` (decode -> validate -> enrich -> rate) lives in `common`, the input
+  topic is read as `byte[]` by all variants, Kafka `Serializer`/`Deserializer` adapters live in `common`
+  (`kafka-clients` compileOnly), money is a `long` in micro-units. Reason: one implementation of all
+  business logic and serialization, so variants differ only in orchestration.
 - 2026-12-10 (Phase 0): shared Gradle build logic lives in `buildSrc` convention plugins
   (`mvno.java-conventions`, `mvno.java-application`); `--enable-preview` is set only in
   `pipeline-vthreads/build.gradle.kts` (compile, test, run).
