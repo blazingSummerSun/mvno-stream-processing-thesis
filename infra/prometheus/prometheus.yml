@@ -1,0 +1,19 @@
+global:
+  scrape_interval: 1s        # 1-s resolution to match the collector's time series
+  evaluation_interval: 1s
+
+scrape_configs:
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]
+
+  # Added in later phases (generator: Phase 2, collector: Phase 3, pipelines: Phase 4-6):
+  # - job_name: generator
+  #   static_configs:
+  #     - targets: ["generator:8080"]
+  # - job_name: collector
+  #   static_configs:
+  #     - targets: ["collector:8080"]
+  # - job_name: pipeline
+  #   static_configs:
+  #     - targets: ["pipeline:8080"]
