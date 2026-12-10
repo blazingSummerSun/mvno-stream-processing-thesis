@@ -182,3 +182,14 @@ Record every decision that affects the comparison here (date, decision, reason).
   models; frameworks would add identical but noisy overhead.
 - 2026-12-10: all variants share one Kafka broker and topics; the comparison isolates in-application
   flow control.
+- 2026-12-10 (Phase 0): library versions are fixed in `gradle/libs.versions.toml` (latest stable on this
+  date). Kafka broker image `apache/kafka:4.4.0` = Kafka client / Streams version 4.4.0; Pekko Connectors
+  Kafka 2.0.0 depends on the same `kafka-clients` 4.4.0, so all three variants use one client version.
+- 2026-12-10 (Phase 0): Jackson 3 (`tools.jackson`, 3.3.0) for the shared codec - current major line;
+  the codec is identical for all variants, so the choice is a constant factor.
+- 2026-12-10 (Phase 0): Pekko is used through its Scala 3 artifacts (`_3`); only the Java DSL is used.
+- 2026-12-10 (Phase 0): broker runs with `auto.create.topics.enable=false` and no volume; topics are
+  created explicitly (same partitions/config for every variant) before each run.
+- 2026-12-10 (Phase 0): shared Gradle build logic lives in `buildSrc` convention plugins
+  (`mvno.java-conventions`, `mvno.java-application`); `--enable-preview` is set only in
+  `pipeline-vthreads/build.gradle.kts` (compile, test, run).
