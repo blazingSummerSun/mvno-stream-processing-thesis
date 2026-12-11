@@ -44,7 +44,8 @@ services:
     ports:
       - "9090:9090"
     volumes:
-      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      # whole directory, not the single file: a single-file bind mount loses the file when it is edited
+      - ./prometheus:/etc/prometheus:ro
     networks: [mvno]
 
   grafana:
