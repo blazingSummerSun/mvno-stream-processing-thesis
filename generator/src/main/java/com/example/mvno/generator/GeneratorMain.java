@@ -4,6 +4,7 @@ import com.example.mvno.generator.expected.ExpectedReport;
 import com.example.mvno.generator.scenario.Scenario;
 import com.example.mvno.generator.scenario.ScenarioLoader;
 import com.example.mvno.generator.schedule.KafkaEventSink;
+import com.example.mvno.generator.schedule.NullSink;
 import com.example.mvno.generator.metrics.MetricsServer;
 import io.micrometer.core.instrument.binder.jvm.JvmGcMetrics;
 import io.micrometer.core.instrument.binder.jvm.JvmMemoryMetrics;
@@ -28,6 +29,7 @@ import org.slf4j.LoggerFactory;
 public final class GeneratorMain {
 
     private static final Logger LOG = LoggerFactory.getLogger(GeneratorMain.class);
+    private static final int NULL_SINK_PARTITIONS = 12;
 
     private GeneratorMain() {
     }
@@ -39,7 +41,9 @@ public final class GeneratorMain {
         LOG.info("Generator config: {}", config);
         LOG.info("Scenario (resolved, rates x {}):\n{}", config.rateScale(), loader.toYaml(scenario));
 
-        int partitions = partitionCount(config);
+        boolean kafka = config.sink().equals("kafka");
+        // The null sink (capacity measurement only) uses the default partition count of the experiment topic.
+        int partitions = kafka ? partitionCount(config) : NULL_SINK_PARTITIONS;
         Map<String, Object> producerConfig = KafkaEventSink.effectiveConfig(config.bootstrapServers(),
                 scenario.producer());
         LOG.info("Topic {} has {} partitions; producer config: {}", config.topic(), partitions, producerConfig);
@@ -54,7 +58,9 @@ public final class GeneratorMain {
             gc.bindTo(registry);
             LOG.info("Metrics at http://localhost:{}/metrics", server.port());
             report = new Generator(scenario, config, partitions, producerConfig)
-                    .run(registry, metrics -> new KafkaEventSink(producerConfig, config.topic(), metrics));
+                    .run(registry, metrics -> kafka
+                            ? new KafkaEventSink(producerConfig, config.topic(), metrics)
+                            : new NullSink(metrics));
         }
         Path file = config.outputDir().resolve("expected.json");
         report.write(file);

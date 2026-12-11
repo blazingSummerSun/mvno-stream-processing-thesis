@@ -17,13 +17,13 @@ public final class KafkaEventSink implements EventSink {
     /**
      * Producer defaults; scenario {@code producer:} entries override them. Idempotence keeps the generator from
      * creating duplicates on retries; the large buffer keeps {@code send()} from blocking during bursts;
-     * {@code linger.ms} adds to the latency floor of every variant equally (see DESIGN.md, decision log).
+     * {@code linger.ms=5} was chosen by measurement and adds to the latency floor of every variant equally (DESIGN.md 4.10).
      */
     public static Map<String, Object> defaultConfig() {
         Map<String, Object> config = new LinkedHashMap<>();
         config.put(ProducerConfig.ACKS_CONFIG, "all");
         config.put(ProducerConfig.ENABLE_IDEMPOTENCE_CONFIG, "true");
-        config.put(ProducerConfig.LINGER_MS_CONFIG, "1");
+        config.put(ProducerConfig.LINGER_MS_CONFIG, "5");
         config.put(ProducerConfig.BATCH_SIZE_CONFIG, "131072");
         config.put(ProducerConfig.BUFFER_MEMORY_CONFIG, String.valueOf(256L * 1024 * 1024));
         config.put(ProducerConfig.COMPRESSION_TYPE_CONFIG, "none");

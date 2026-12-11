@@ -63,7 +63,7 @@ class GeneratorIT {
         }
         Scenario scenario = TestScenarios.constant(2000, "PT3S", 0.02);
         GeneratorConfig config = new GeneratorConfig(Path.of("test.yaml"), bootstrap, TOPIC, 0, dir, 1.0,
-                Duration.ofNanos(100_000), Duration.ofSeconds(1));
+                Duration.ofNanos(100_000), Duration.ofSeconds(1), "kafka");
         Map<String, Object> producerConfig = KafkaEventSink.effectiveConfig(bootstrap, scenario.producer());
 
         PrometheusMeterRegistry registry = new PrometheusMeterRegistry(PrometheusConfig.DEFAULT);

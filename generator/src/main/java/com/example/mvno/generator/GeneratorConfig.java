@@ -13,6 +13,8 @@ import java.util.Map;
  *
  * @param spinThreshold the sender parks for all but this last part of a gap and busy-spins for the rest
  * @param startDelay    time between start-up and t0, used to build events ahead and warm up the codec
+ * @param sink          {@code kafka} (default) or {@code null}: the null sink acknowledges every event at once and
+ *                      sends nothing; only for measuring the generator's own capacity without Kafka
  */
 public record GeneratorConfig(
         Path scenarioFile,
@@ -22,7 +24,8 @@ public record GeneratorConfig(
         Path outputDir,
         double rateScale,
         Duration spinThreshold,
-        Duration startDelay) {
+        Duration startDelay,
+        String sink) {
 
     /** Reads {@code GEN_*} / {@code KAFKA_BOOTSTRAP_SERVERS}; the scenario may also be the first argument. */
     public static GeneratorConfig fromEnv(Map<String, String> env, String[] args) {
@@ -42,6 +45,13 @@ public record GeneratorConfig(
                 Path.of(env.getOrDefault("GEN_OUTPUT_DIR", "results/generator/" + name + "-" + timestamp)),
                 Double.parseDouble(env.getOrDefault("GEN_RATE_SCALE", "1.0")),
                 Duration.ofNanos(1_000 * Long.parseLong(env.getOrDefault("GEN_SPIN_THRESHOLD_US", "100"))),
-                Duration.ofMillis(Long.parseLong(env.getOrDefault("GEN_START_DELAY_MS", "2000"))));
+                Duration.ofMillis(Long.parseLong(env.getOrDefault("GEN_START_DELAY_MS", "2000"))),
+                env.getOrDefault("GEN_SINK", "kafka"));
+    }
+
+    public GeneratorConfig {
+        if (!sink.equals("kafka") && !sink.equals("null")) {
+            throw new IllegalArgumentException("GEN_SINK must be kafka or null, was " + sink);
+        }
     }
 }

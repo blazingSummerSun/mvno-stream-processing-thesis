@@ -28,7 +28,7 @@ class GeneratorTest {
     void runProducesScheduledEventsFlushEventsAndConsistentReport() throws Exception {
         Scenario scenario = TestScenarios.constant(5000, "PT2S", 0.02);
         GeneratorConfig config = new GeneratorConfig(Path.of("unused.yaml"), "unused", "cdr-events", 0, dir, 1.0,
-                Duration.ofNanos(100_000), Duration.ofMillis(500));
+                Duration.ofNanos(100_000), Duration.ofMillis(500), "kafka");
         RecordingSink[] holder = new RecordingSink[1];
         ExpectedReport report = new Generator(scenario, config, 12, Map.of())
                 .run(new SimpleMeterRegistry(), metrics -> holder[0] = new RecordingSink(metrics));

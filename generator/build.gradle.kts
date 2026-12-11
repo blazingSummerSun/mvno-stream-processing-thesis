@@ -4,6 +4,9 @@ plugins {
 
 application {
     mainClass = "com.example.mvno.generator.GeneratorMain"
+    // Generator only (pipelines use their own, identical flags): ZGC keeps GC pauses far below 1 ms. With G1,
+    // young pauses of 10-100 ms stopped the sender thread and showed up as send lag (see DESIGN.md 4.10).
+    applicationDefaultJvmArgs = listOf("-XX:+UseZGC", "-Xms2g", "-Xmx2g", "-XX:+AlwaysPreTouch")
 }
 
 dependencies {
