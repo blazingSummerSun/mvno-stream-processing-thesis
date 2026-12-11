@@ -3,6 +3,7 @@ package com.example.mvno.generator.scenario;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.example.mvno.common.config.ProcessingConfig;
 import com.example.mvno.common.model.EventType;
 import com.example.mvno.common.model.RejectReason;
 import com.example.mvno.generator.TestScenarios;
@@ -39,6 +40,10 @@ class ScenarioLoaderTest {
             assertThat(scenario.subscribers().zipfExponent()).isEqualTo(0.6);
             // round trip of the resolved scenario (printed at startup)
             assertThat(loader.parse(loader.toYaml(scenario))).isEqualTo(scenario);
+            // the pipelines read the same reference data and windows from the file
+            ProcessingConfig processing = ProcessingConfig.fromScenario(file);
+            assertThat(processing.referenceData()).isEqualTo(scenario.referenceDataConfig());
+            assertThat(processing.window()).isEqualTo(scenario.window());
         }
     }
 

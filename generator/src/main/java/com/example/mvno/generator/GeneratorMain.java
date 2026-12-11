@@ -1,11 +1,11 @@
 package com.example.mvno.generator;
 
-import com.example.mvno.generator.expected.ExpectedReport;
+import com.example.mvno.common.metrics.MetricsServer;
+import com.example.mvno.common.run.ExpectedReport;
 import com.example.mvno.generator.scenario.Scenario;
 import com.example.mvno.generator.scenario.ScenarioLoader;
 import com.example.mvno.generator.schedule.KafkaEventSink;
 import com.example.mvno.generator.schedule.NullSink;
-import com.example.mvno.generator.metrics.MetricsServer;
 import io.micrometer.core.instrument.binder.jvm.JvmGcMetrics;
 import io.micrometer.core.instrument.binder.jvm.JvmMemoryMetrics;
 import io.micrometer.core.instrument.binder.jvm.JvmThreadMetrics;
@@ -13,6 +13,7 @@ import io.micrometer.core.instrument.binder.system.ProcessorMetrics;
 import io.micrometer.prometheusmetrics.PrometheusConfig;
 import io.micrometer.prometheusmetrics.PrometheusMeterRegistry;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.Map;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
@@ -25,6 +26,9 @@ import org.slf4j.LoggerFactory;
 /**
  * Entry point of the open-loop load generator. Configuration: see {@link GeneratorConfig}; the load is described
  * by the scenario file. Exit code 0 = valid run, 2 = run finished but is invalid (see expected.json), 1 = error.
+ *
+ * <p>{@code --estimate [scenario]} only prints the estimated data volume of the run (no Kafka); the last line is
+ * machine-readable: {@code ESTIMATE events=<n> inputBytes=<n> ratedBytes=<n>}.
  */
 public final class GeneratorMain {
 
@@ -35,11 +39,23 @@ public final class GeneratorMain {
     }
 
     public static void main(String[] args) throws Exception {
-        GeneratorConfig config = GeneratorConfig.fromEnv(System.getenv(), args);
+        boolean estimate = args.length > 0 && args[0].equals("--estimate");
+        String[] rest = estimate ? Arrays.copyOfRange(args, 1, args.length) : args;
+        GeneratorConfig config = GeneratorConfig.fromEnv(System.getenv(), rest);
         ScenarioLoader loader = new ScenarioLoader();
-        Scenario scenario = loader.load(config.scenarioFile()).withRateScale(config.rateScale());
+        Scenario scenario = config.apply(loader.load(config.scenarioFile()));
         LOG.info("Generator config: {}", config);
-        LOG.info("Scenario (resolved, rates x {}):\n{}", config.rateScale(), loader.toYaml(scenario));
+        LOG.info("Run overrides: {}", config.overrides().isEmpty() ? "none (measurement run)" : config.overrides());
+        if (estimate) {
+            VolumeEstimate v = VolumeEstimate.of(scenario);
+            LOG.info("Estimated volume of {} ({}): {} events, mean {} B in cdr-events, {} B in rated-events",
+                    scenario.name(), scenario.duration(), v.events(), Math.round(v.meanInputBytes()),
+                    Math.round(v.meanRatedBytes()));
+            System.out.printf("ESTIMATE events=%d inputBytes=%d ratedBytes=%d%n", v.events(), v.inputBytes(),
+                    v.ratedBytes());
+            return;
+        }
+        LOG.info("Scenario (resolved, with overrides):\n{}", loader.toYaml(scenario));
 
         boolean kafka = config.sink().equals("kafka");
         // The null sink (capacity measurement only) uses the default partition count of the experiment topic.

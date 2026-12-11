@@ -1,4 +1,4 @@
-package com.example.mvno.generator.metrics;
+package com.example.mvno.common.metrics;
 
 import com.sun.net.httpserver.HttpServer;
 import io.micrometer.prometheusmetrics.PrometheusMeterRegistry;

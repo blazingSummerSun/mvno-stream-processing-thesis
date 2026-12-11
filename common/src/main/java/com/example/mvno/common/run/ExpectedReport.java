@@ -1,21 +1,17 @@
-package com.example.mvno.generator.expected;
+package com.example.mvno.common.run;
 
 import com.example.mvno.common.model.EventType;
 import com.example.mvno.common.model.RejectReason;
-import com.example.mvno.generator.metrics.LagSummary;
-import java.io.IOException;
-import java.io.UncheckedIOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
-import tools.jackson.databind.SerializationFeature;
-import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Content of {@code expected.json}, written at the end of a run. The collector compares the pipeline output
  * against it. All times are epoch microseconds, all lags microseconds, money in micro-units.
  *
+ * @param overrides        run settings that differ from the scenario file (GEN_DURATION, GEN_WARMUP, GEN_RATE_SCALE,
+ *                         GEN_SEED); empty for a measurement run
  * @param startEpochMicros t0: intended send time offset 0 (scheduledSendTime = t0 + offset)
  * @param warmUpEndMicros  events with scheduledSendTime before this belong to the warm-up
  * @param eventsPlanned    traffic events built (without flush events)
@@ -29,6 +25,7 @@ public record ExpectedReport(
         String scenario,
         long seed,
         double rateScale,
+        Map<String, String> overrides,
         String topic,
         int partitions,
         long startEpochMicros,
@@ -42,7 +39,7 @@ public record ExpectedReport(
         long producerErrors,
         long validEvents,
         Map<RejectReason, Long> rejected,
-        Map<EventType, ExpectedTotals.TypeTotals> perType,
+        Map<EventType, TypeTotals> perType,
         long totalCostMicros,
         PartitionLoad partitionLoad,
         Flush flush,
@@ -77,26 +74,15 @@ public record ExpectedReport(
     public record Flush(String msisdn, long firstEventId, long count, long eventTimeMicros) {
     }
 
-    private static final JsonMapper MAPPER = JsonMapper.builder().enable(SerializationFeature.INDENT_OUTPUT).build();
-
     public void write(Path file) {
-        try {
-            Files.createDirectories(file.toAbsolutePath().getParent());
-            Files.writeString(file, toJson());
-        } catch (IOException e) {
-            throw new UncheckedIOException("Cannot write " + file, e);
-        }
+        RunFiles.writeJson(file, this);
     }
 
     public String toJson() {
-        return MAPPER.writeValueAsString(this);
+        return RunFiles.MAPPER.writeValueAsString(this);
     }
 
     public static ExpectedReport read(Path file) {
-        try {
-            return MAPPER.readValue(Files.readString(file), ExpectedReport.class);
-        } catch (IOException e) {
-            throw new UncheckedIOException("Cannot read " + file, e);
-        }
+        return RunFiles.readJson(file, ExpectedReport.class);
     }
 }

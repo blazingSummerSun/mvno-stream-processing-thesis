@@ -6,7 +6,9 @@ import com.example.mvno.common.codec.EventCodec;
 import com.example.mvno.common.model.ControlEvents;
 import com.example.mvno.common.model.RejectReason;
 import com.example.mvno.common.model.TrafficEvent;
-import com.example.mvno.generator.expected.ExpectedReport;
+import com.example.mvno.common.run.ExpectedReport;
+import com.example.mvno.common.run.RunFiles;
+import com.example.mvno.common.run.RunPlan;
 import com.example.mvno.generator.scenario.Scenario;
 import com.example.mvno.generator.schedule.Partitioning;
 import com.example.mvno.generator.schedule.RecordingSink;
@@ -16,6 +18,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.roaringbitmap.longlong.Roaring64Bitmap;
 import org.junit.jupiter.api.io.TempDir;
 
 /** A whole run against an in-memory sink. */
@@ -74,5 +77,52 @@ class GeneratorTest {
 
         report.write(dir.resolve("expected.json"));
         assertThat(ExpectedReport.read(dir.resolve("expected.json"))).isEqualTo(report);
+        assertThat(report.overrides()).isEmpty();
+
+        // run plan (written before t0) and exact valid ids
+        RunPlan plan = RunPlan.read(dir.resolve(RunFiles.RUN_PLAN));
+        assertThat(plan.startEpochMicros()).isEqualTo(report.startEpochMicros());
+        assertThat(plan.warmUpEndMicros()).isEqualTo(report.warmUpEndMicros());
+        assertThat(plan.plannedEndMicros()).isEqualTo(report.startEpochMicros() + 2_000_000);
+        assertThat(plan.partitions()).isEqualTo(12);
+        assertThat(plan.segments()).hasSize(1);
+        assertThat(plan.bursts()).isEmpty();
+        Roaring64Bitmap ids = RunFiles.readValidIds(dir.resolve(RunFiles.VALID_IDS));
+        assertThat(ids.getLongCardinality()).isEqualTo(report.validEvents());
+        assertThat(ids.first()).isGreaterThanOrEqualTo(report.firstEventId());
+        assertThat(ids.last()).isLessThanOrEqualTo(report.lastEventId());
+
+        // the volume estimate counts exactly the events of the run
+        assertThat(VolumeEstimate.of(scenario).events()).isEqualTo(report.eventsPlanned());
+    }
+
+    @Test
+    void overridesAreAppliedAndRecordedInRunPlanAndReport() throws Exception {
+        Scenario scenario = TestScenarios.constant(1000, "PT10S", 0.0);
+        GeneratorConfig config = GeneratorConfig.fromEnv(Map.of(
+                "GEN_SCENARIO", "x.yaml", "GEN_OUTPUT_DIR", dir.toString(), "GEN_RATE_SCALE", "2",
+                "GEN_DURATION", "PT1S", "GEN_WARMUP", "PT0.5S", "GEN_SEED", "77", "GEN_START_DELAY_MS", "300"),
+                new String[0]);
+        Scenario applied = config.apply(scenario);
+        assertThat(applied.duration()).isEqualTo(Duration.ofSeconds(1));
+        assertThat(applied.warmUp()).isEqualTo(Duration.ofMillis(500));
+        assertThat(applied.seed()).isEqualTo(77);
+        Map<String, String> expectedOverrides = Map.of("GEN_RATE_SCALE", "2.0", "GEN_DURATION", "PT1S",
+                "GEN_WARMUP", "PT0.5S", "GEN_SEED", "77");
+        assertThat(config.overrides()).isEqualTo(expectedOverrides);
+
+        ExpectedReport report = new Generator(applied, config, 12, Map.of())
+                .run(new SimpleMeterRegistry(), RecordingSink::new);
+        assertThat(report.overrides()).isEqualTo(expectedOverrides);
+        assertThat(report.seed()).isEqualTo(77);
+        assertThat((double) report.eventsPlanned()).isBetween(1_700.0, 2_300.0); // 2000/s for 1 s
+        assertThat(RunPlan.read(dir.resolve(RunFiles.RUN_PLAN)).overrides()).isEqualTo(expectedOverrides);
+    }
+
+    @Test
+    void noOverridesForAMeasurementRun() {
+        GeneratorConfig config = GeneratorConfig.fromEnv(Map.of("GEN_SCENARIO", "x.yaml", "GEN_RATE_SCALE", "1.0"),
+                new String[0]);
+        assertThat(config.overrides()).isEmpty();
     }
 }

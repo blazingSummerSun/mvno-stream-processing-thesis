@@ -4,12 +4,15 @@ import com.example.mvno.common.codec.EventCodec;
 import com.example.mvno.common.model.ControlEvents;
 import com.example.mvno.common.process.EventProcessor;
 import com.example.mvno.common.reference.ReferenceData;
+import com.example.mvno.common.run.ExpectedReport;
+import com.example.mvno.common.run.LagSummary;
+import com.example.mvno.common.run.RunFiles;
+import com.example.mvno.common.run.RunPlan;
 import com.example.mvno.generator.event.EventFactory;
-import com.example.mvno.generator.expected.ExpectedReport;
 import com.example.mvno.generator.expected.ExpectedTotals;
 import com.example.mvno.generator.metrics.GeneratorMetrics;
-import com.example.mvno.generator.metrics.LagSummary;
 import com.example.mvno.generator.rate.ArrivalProcess;
+import com.example.mvno.generator.rate.MmppConfig;
 import com.example.mvno.generator.rate.MmppPath;
 import com.example.mvno.generator.scenario.Scenario;
 import com.example.mvno.generator.schedule.Chunk;
@@ -92,6 +95,11 @@ public final class Generator {
                 () -> mmpp.levelAt(Math.max(0, offsetInRun(t0Nanos, horizonNanos))),
                 queue::size);
 
+        RunPlan plan = runPlan(mmpp, t0EpochMicros, horizonNanos, warmUpNanos);
+        plan.write(config.outputDir().resolve(RunFiles.RUN_PLAN));
+        LOG.info("Wrote {}: t0={} warm-up end={} planned end={}, {} bursts", RunFiles.RUN_PLAN,
+                plan.startEpochMicros(), plan.warmUpEndMicros(), plan.plannedEndMicros(), plan.bursts().size());
+
         EventSource source = new EventSource(arrivals, factory, codec, expected, t0EpochMicros, horizonNanos,
                 partitions, scenario.window(), queue, CHUNK_SIZE);
         Thread sourceThread = Thread.ofPlatform().name("event-builder").daemon().start(source);
@@ -117,6 +125,7 @@ public final class Generator {
             throw new IllegalStateException("Event building failed", source.failure());
         }
         long endEpochMicros = epochMicros(Instant.now());
+        RunFiles.writeValidIds(config.outputDir().resolve(RunFiles.VALID_IDS), expected.validIds());
         return report(expected, metrics, t0EpochMicros, endEpochMicros, warmUpNanos);
     }
 
@@ -144,7 +153,7 @@ public final class Generator {
         }
 
         return new ExpectedReport(
-                scenario.name(), scenario.seed(), config.rateScale(), config.topic(), partitions,
+                scenario.name(), scenario.seed(), config.rateScale(), config.overrides(), config.topic(), partitions,
                 t0EpochMicros, endEpochMicros, t0EpochMicros + warmUpNanos / 1_000,
                 expected.firstEventId(), expected.lastEventId(),
                 expected.trafficEvents(), metrics.sentCount(), metrics.ackedCount(), metrics.errorCount(),
@@ -154,6 +163,20 @@ public final class Generator {
                         expected.flushEvents(), expected.flushEventTimeMicros()),
                 afterWarmUp, metrics.summary(false), producerConfig,
                 invalid.isEmpty(), List.copyOf(invalid));
+    }
+
+    private RunPlan runPlan(MmppPath mmpp, long t0EpochMicros, long horizonNanos, long warmUpNanos) {
+        List<MmppConfig.Level> levels = scenario.rate().mmpp().levels();
+        List<RunPlan.Segment> segments = new ArrayList<>();
+        for (int i = 0; i < mmpp.segmentCount(); i++) {
+            segments.add(new RunPlan.Segment(
+                    t0EpochMicros + mmpp.segmentStart(i) / 1_000,
+                    t0EpochMicros + Math.min(mmpp.segmentEnd(i), horizonNanos) / 1_000,
+                    levels.get(mmpp.level(i)).name(), mmpp.multiplier(i)));
+        }
+        return new RunPlan(scenario.name(), scenario.seed(), config.rateScale(), config.overrides(), config.topic(),
+                partitions, t0EpochMicros, t0EpochMicros + warmUpNanos / 1_000, t0EpochMicros + horizonNanos / 1_000,
+                segments);
     }
 
     private static void report(GeneratorMetrics metrics, long t0Nanos, ArrivalProcess arrivals, long horizonNanos) {

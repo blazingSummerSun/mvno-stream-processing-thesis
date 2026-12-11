@@ -5,11 +5,13 @@ import com.example.mvno.common.model.RatedEvent;
 import com.example.mvno.common.model.RejectReason;
 import com.example.mvno.common.process.EventProcessor;
 import com.example.mvno.common.process.ProcessingResult;
+import com.example.mvno.common.run.TypeTotals;
 import com.example.mvno.generator.event.EventFactory.GeneratedEvent;
 import com.example.mvno.generator.event.FlushEvents.FlushEvent;
 import java.util.Collections;
 import java.util.EnumMap;
 import java.util.Map;
+import org.roaringbitmap.longlong.Roaring64Bitmap;
 
 /**
  * Expected pipeline results, computed by running every generated payload through the same
@@ -18,18 +20,11 @@ import java.util.Map;
  */
 public final class ExpectedTotals {
 
-    /** Totals of the valid events of one type. */
-    public record TypeTotals(long events, long durationSec, long bytes, long smsCount, long costMicros) {
-        TypeTotals plus(RatedEvent e) {
-            return new TypeTotals(events + 1, durationSec + e.durationSec(), bytes + e.bytes(),
-                    smsCount + e.smsCount(), costMicros + e.costMicros());
-        }
-    }
-
     private final EventProcessor processor;
     private final long[] eventsPerPartition;
     private final Map<RejectReason, Long> rejected = new EnumMap<>(RejectReason.class);
     private final Map<EventType, TypeTotals> perType = new EnumMap<>(EventType.class);
+    private final Roaring64Bitmap validIds = new Roaring64Bitmap();
     private long trafficEvents;
     private long validEvents;
     private long totalCostMicros;
@@ -48,7 +43,7 @@ public final class ExpectedTotals {
             rejected.put(reason, 0L);
         }
         for (EventType type : EventType.values()) {
-            perType.put(type, new TypeTotals(0, 0, 0, 0, 0));
+            perType.put(type, TypeTotals.ZERO);
         }
     }
 
@@ -63,6 +58,7 @@ public final class ExpectedTotals {
         switch (processor.process(event.payload())) {
             case ProcessingResult.Rated(RatedEvent rated) -> {
                 validEvents++;
+                validIds.addLong(rated.eventId());
                 totalCostMicros += rated.costMicros();
                 perType.put(rated.type(), perType.get(rated.type()).plus(rated));
                 if (event.intendedReject() != null) {
@@ -124,6 +120,11 @@ public final class ExpectedTotals {
 
     public Map<EventType, TypeTotals> perType() {
         return Collections.unmodifiableMap(new EnumMap<>(perType));
+    }
+
+    /** Ids of the valid traffic events: exactly the ids the pipelines must write to {@code rated-events}. */
+    public Roaring64Bitmap validIds() {
+        return validIds;
     }
 
     public long[] eventsPerPartition() {

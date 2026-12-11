@@ -1,5 +1,6 @@
 package com.example.mvno.generator.metrics;
 
+import com.example.mvno.common.run.LagSummary;
 import com.example.mvno.generator.schedule.PlannedEvent;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.FunctionCounter;

@@ -3,14 +3,14 @@ package com.example.mvno.generator;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.example.mvno.common.codec.EventCodec;
+import com.example.mvno.common.metrics.MetricsServer;
 import com.example.mvno.common.model.ControlEvents;
 import com.example.mvno.common.model.RatedEvent;
 import com.example.mvno.common.model.TrafficEvent;
 import com.example.mvno.common.process.EventProcessor;
 import com.example.mvno.common.process.ProcessingResult;
 import com.example.mvno.common.reference.ReferenceData;
-import com.example.mvno.generator.expected.ExpectedReport;
-import com.example.mvno.generator.metrics.MetricsServer;
+import com.example.mvno.common.run.ExpectedReport;
 import com.example.mvno.generator.scenario.Scenario;
 import com.example.mvno.generator.schedule.KafkaEventSink;
 import io.micrometer.prometheusmetrics.PrometheusConfig;

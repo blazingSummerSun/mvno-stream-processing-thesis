@@ -83,6 +83,12 @@ public record Scenario(
                 validity, producer, run);
     }
 
+    /** The same scenario with another duration, warm-up and seed (run overrides, see {@code GeneratorConfig}). */
+    public Scenario withRun(Duration newDuration, Duration newWarmUp, long newSeed) {
+        return new Scenario(name, newSeed, newDuration, newWarmUp, rate, eventMix, messageSize, usage,
+                eventTimeDelay, invalid, subscribers, referenceData, window, validity, producer, run);
+    }
+
     /** Reference data shared with the pipelines (same seed and config -> same data). */
     public ReferenceDataConfig referenceDataConfig() {
         return new ReferenceDataConfig(referenceData.seed(), subscribers.count(), referenceData.tariffPlanCount(),

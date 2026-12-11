@@ -9,6 +9,7 @@ import com.example.mvno.common.model.TrafficEvent;
 import com.example.mvno.common.process.EventProcessor;
 import com.example.mvno.common.process.ProcessingResult;
 import com.example.mvno.common.reference.ReferenceData;
+import com.example.mvno.common.run.TypeTotals;
 import com.example.mvno.generator.TestScenarios;
 import com.example.mvno.generator.event.EventFactory.GeneratedEvent;
 import com.example.mvno.generator.expected.ExpectedTotals;
@@ -71,10 +72,10 @@ class EventFactoryTest {
             // equal weights: each reason ~ 20 % of the invalid events
             assertThat(totals.rejected().get(reason) / (double) invalid).as(reason.name()).isBetween(0.17, 0.23);
         }
-        long typeTotal = totals.perType().values().stream().mapToLong(ExpectedTotals.TypeTotals::events).sum();
+        long typeTotal = totals.perType().values().stream().mapToLong(TypeTotals::events).sum();
         assertThat(typeTotal).isEqualTo(totals.validEvents());
         assertThat(totals.totalCostMicros()).isEqualTo(
-                totals.perType().values().stream().mapToLong(ExpectedTotals.TypeTotals::costMicros).sum());
+                totals.perType().values().stream().mapToLong(TypeTotals::costMicros).sum());
     }
 
     @Test
