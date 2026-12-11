@@ -15,7 +15,7 @@ public final class TestScenarios {
                 name: test
                 seed: 42
                 duration: %s
-                warmUp: PT0S
+                warmUp: PT1S
                 rate:
                   profile: { type: constant, rate: %s }
                 eventMix: { VOICE: 0.3, SMS: 0.4, DATA: 0.3 }
