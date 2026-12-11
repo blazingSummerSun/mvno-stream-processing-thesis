@@ -45,6 +45,27 @@ Research questions the code must answer (from the thesis):
 - Generator and collector always run in the same environment with the same clock (both on the host, or both
   in containers of the same Docker VM), because latency = collector wall clock - `scheduledSendTime` (§4.4).
 
+### 2.1 Topics
+
+Created by `scripts/create-topics.sh` before every run (settings in `infra/.env`, identical for all variants). The script
+first deletes all consumer groups (old committed offsets would point past the end of the new log), the experiment topics
+and any Kafka Streams internal topics (`*-changelog`, `*-repartition`).
+
+| Topic | Partitions | Notes |
+|---|---|---|
+| `cdr-events` | 12 | key = msisdn; record timestamp = eventTime |
+| `rated-events` | 12 | `message.timestamp.type=LogAppendTime` |
+| `usage-aggregates` | 12 | `message.timestamp.type=LogAppendTime` |
+| `dead-letter` | 1 | ~0.5 % of the volume, order irrelevant; `LogAppendTime` |
+
+- Output topics use the broker's append time as record timestamp, so the collector can see how long a record waited
+  in the topic before it read it (informational only, §5). Nothing downstream uses the output timestamps.
+- Retention: `retention.ms` = 1 h, `retention.bytes` = 2 GiB per partition, `segment.bytes` = 128 MiB. Disk use is bounded by
+  **recreating the topics before every run**, not by a short retention: a retention shorter than a run would delete input that a
+  pipeline has not consumed yet during overload, which would look like lost events. The retention is only a hard cap, and the
+  collector marks a run invalid if the log start offset of any partition of the four topics is above 0 at the end (data was
+  deleted during the run).
+
 ## 3. Event model (`common`)
 
 `TrafficEvent` (one record per charging event):
@@ -446,3 +467,6 @@ Record every decision that affects the comparison here (date, decision, reason).
   applies to the generator only; the pipelines' JVM flags are a separate, identical setting for all variants.
 - 2026-12-11 (Phase 2): measured generator capacity on this machine = 100k events/s valid against the infra
   broker (§4.10); experiment load levels must stay at or below it.
+- 2026-12-11: topics are recreated before every run with fixed partitions (12 / 12 / 12 / 1) and a 1-h / 2-GiB-per-partition
+  retention cap, configurable in `infra/.env`. Reason: recreating bounds the disk use to one run; a really short retention would
+  delete unconsumed input during overload and fake losses.
