@@ -85,6 +85,7 @@ class GeneratorTest {
         assertThat(plan.warmUpEndMicros()).isEqualTo(report.warmUpEndMicros());
         assertThat(plan.plannedEndMicros()).isEqualTo(report.startEpochMicros() + 2_000_000);
         assertThat(plan.partitions()).isEqualTo(12);
+        assertThat(plan.startMonotonicNanos()).isNotZero();
         assertThat(plan.segments()).hasSize(1);
         assertThat(plan.bursts()).isEmpty();
         Roaring64Bitmap ids = RunFiles.readValidIds(dir.resolve(RunFiles.VALID_IDS));

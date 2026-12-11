@@ -28,6 +28,15 @@ dependencies {
     testRuntimeOnly(libs.findLibrary("junit-platform-launcher").get())
 }
 
+// Test tasks of different modules run one at a time, although the build is parallel: several tests check timing (the
+// generator's send lag, end-to-end latency) against Kafka containers and must not compete with each other for CPU.
+abstract class SerialTests : BuildService<BuildServiceParameters.None>
+
+val serialTests = gradle.sharedServices.registerIfAbsent("serialTests", SerialTests::class) {
+    maxParallelUsages = 1
+}
+
 tasks.withType<Test>().configureEach {
     useJUnitPlatform()
+    usesService(serialTests)
 }

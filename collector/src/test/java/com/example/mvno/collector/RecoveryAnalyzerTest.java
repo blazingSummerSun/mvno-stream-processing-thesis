@@ -19,7 +19,7 @@ class RecoveryAnalyzerTest {
     private static final long BASE = 1000;
 
     private static RunPlan plan(List<RunPlan.Segment> segments) {
-        return new RunPlan("s", 1, 1, Map.of(), "cdr-events", 12, BASE * S, (BASE + 10) * S, (BASE + 120) * S,
+        return new RunPlan("s", 1, 1, Map.of(), "cdr-events", 12, BASE * S, 0, (BASE + 10) * S, (BASE + 120) * S,
                 segments);
     }
 

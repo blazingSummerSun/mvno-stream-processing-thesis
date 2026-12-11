@@ -3,8 +3,8 @@ package com.example.mvno.collector;
 import org.HdrHistogram.Histogram;
 
 /**
- * Per-event latency in the sense of Karimov et al.: wall clock of the collector when it receives the rated event minus
- * the event's intended send time ({@code scheduledSendTime}). Because the generator sends open-loop and stamps the
+ * Per-event latency in the sense of Karimov et al.: the time when the collector receives the rated event minus the
+ * event's intended send time ({@code scheduledSendTime}), both on the run clock ({@code RunPlan#nowMicros()}). Because the generator sends open-loop and stamps the
  * intended time, waiting in the generator, the broker, the pipeline and the collector are all included (no coordinated
  * omission). Events intended before the end of the warm-up are left out of the whole-run histogram, but are part of
  * the 1-s time series.

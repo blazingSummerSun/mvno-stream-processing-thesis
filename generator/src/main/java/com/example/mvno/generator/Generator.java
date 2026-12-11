@@ -95,7 +95,7 @@ public final class Generator {
                 () -> mmpp.levelAt(Math.max(0, offsetInRun(t0Nanos, horizonNanos))),
                 queue::size);
 
-        RunPlan plan = runPlan(mmpp, t0EpochMicros, horizonNanos, warmUpNanos);
+        RunPlan plan = runPlan(mmpp, t0EpochMicros, t0Nanos, horizonNanos, warmUpNanos);
         plan.write(config.outputDir().resolve(RunFiles.RUN_PLAN));
         LOG.info("Wrote {}: t0={} warm-up end={} planned end={}, {} bursts", RunFiles.RUN_PLAN,
                 plan.startEpochMicros(), plan.warmUpEndMicros(), plan.plannedEndMicros(), plan.bursts().size());
@@ -165,7 +165,7 @@ public final class Generator {
                 invalid.isEmpty(), List.copyOf(invalid));
     }
 
-    private RunPlan runPlan(MmppPath mmpp, long t0EpochMicros, long horizonNanos, long warmUpNanos) {
+    private RunPlan runPlan(MmppPath mmpp, long t0EpochMicros, long t0Nanos, long horizonNanos, long warmUpNanos) {
         List<MmppConfig.Level> levels = scenario.rate().mmpp().levels();
         List<RunPlan.Segment> segments = new ArrayList<>();
         for (int i = 0; i < mmpp.segmentCount(); i++) {
@@ -175,7 +175,8 @@ public final class Generator {
                     levels.get(mmpp.level(i)).name(), mmpp.multiplier(i)));
         }
         return new RunPlan(scenario.name(), scenario.seed(), config.rateScale(), config.overrides(), config.topic(),
-                partitions, t0EpochMicros, t0EpochMicros + warmUpNanos / 1_000, t0EpochMicros + horizonNanos / 1_000,
+                partitions, t0EpochMicros, t0Nanos, t0EpochMicros + warmUpNanos / 1_000,
+                t0EpochMicros + horizonNanos / 1_000,
                 segments);
     }
 

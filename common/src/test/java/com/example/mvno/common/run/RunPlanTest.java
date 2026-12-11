@@ -15,7 +15,7 @@ class RunPlanTest {
     Path dir;
 
     private static RunPlan plan(List<RunPlan.Segment> segments, long end) {
-        return new RunPlan("s", 1, 1.0, Map.of(), "cdr-events", 12, 0, 10, end, segments);
+        return new RunPlan("s", 1, 1.0, Map.of(), "cdr-events", 12, 0, 0, 10, end, segments);
     }
 
     private static RunPlan.Segment seg(long start, long end, String level, double multiplier) {
@@ -42,8 +42,16 @@ class RunPlanTest {
     }
 
     @Test
+    void runClockIsStartPlusMonotonicElapsed() {
+        long t0Nanos = System.nanoTime() - 2_000_000_000L; // t0 was 2 s ago
+        RunPlan plan = new RunPlan("s", 1, 1, Map.of(), "t", 1, 1_000_000_000L, t0Nanos, 0, 0, List.of());
+        long now = plan.nowMicros();
+        assertThat(now - 1_000_000_000L).isBetween(2_000_000L, 2_100_000L);
+    }
+
+    @Test
     void jsonRoundTripAndValidIdsRoundTrip() {
-        RunPlan plan = new RunPlan("s", 1, 0.1, Map.of("GEN_SEED", "5"), "cdr-events", 12, 0, 10, 400,
+        RunPlan plan = new RunPlan("s", 1, 0.1, Map.of("GEN_SEED", "5"), "cdr-events", 12, 0, 123, 10, 400,
                 List.of(seg(0, 400, "normal", 1)));
         plan.write(dir.resolve(RunFiles.RUN_PLAN));
         assertThat(RunPlan.read(dir.resolve(RunFiles.RUN_PLAN))).isEqualTo(plan);

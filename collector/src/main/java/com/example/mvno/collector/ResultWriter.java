@@ -40,7 +40,7 @@ final class ResultWriter implements AutoCloseable {
             throw new UncheckedIOException("Cannot create " + runDir, e);
         }
         hlog = new HistogramLogWriter(hlogStream);
-        hlog.outputComment("Latency of rated events (receive time - scheduledSendTime) in microseconds,"
+        hlog.outputComment("Latency of rated events (receive time - scheduledSendTime, run clock) in microseconds,"
                 + " 1-s intervals by receive time; first deliveries only; MaxValue column in milliseconds");
         hlog.outputLogFormatVersion();
         hlog.outputStartTime(baseEpochMillis);

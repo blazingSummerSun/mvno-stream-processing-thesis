@@ -45,8 +45,7 @@ estimate=$("${COMPOSE[@]}" run --rm --no-deps generator --estimate | grep '^ESTI
 echo "$estimate"
 input_bytes=$(sed -E 's/.*inputBytes=([0-9]+).*/\1/' <<< "$estimate")
 rated_bytes=$(sed -E 's/.*ratedBytes=([0-9]+).*/\1/' <<< "$estimate")
-# shellcheck disable=SC1091
-source <(grep -E '^TOPIC_(RETENTION_BYTES|INPUT_PARTITIONS|OUTPUT_PARTITIONS)=' "$ROOT/infra/.env")
+eval "$(grep -E '^TOPIC_(RETENTION_BYTES|INPUT_PARTITIONS|OUTPUT_PARTITIONS)=' "$ROOT/infra/.env")"
 free_bytes=$(( $(docker exec kafka df -Pk /var/lib/kafka/data | awk 'NR == 2 {print $4}') * 1024 ))
 if (( input_bytes > TOPIC_RETENTION_BYTES * TOPIC_INPUT_PARTITIONS || rated_bytes > TOPIC_RETENTION_BYTES * TOPIC_OUTPUT_PARTITIONS )); then
   echo "WARNING: estimated volume exceeds the retention cap (retention.bytes x partitions); data may be deleted"

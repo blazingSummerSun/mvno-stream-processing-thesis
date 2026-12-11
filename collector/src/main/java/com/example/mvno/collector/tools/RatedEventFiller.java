@@ -50,7 +50,8 @@ public final class RatedEventFiller {
         Path runDir = Path.of(env.getOrDefault("COLLECTOR_RUN_DIR", "results/measurements/collector-drain"));
 
         long t0 = epochMicros();
-        new RunPlan("collector-drain", 1, 1, Map.of("FILL_COUNT", Long.toString(count)), topic, partitions, t0, t0,
+        new RunPlan("collector-drain", 1, 1, Map.of("FILL_COUNT", Long.toString(count)), topic, partitions, t0,
+                System.nanoTime(), t0,
                 t0 + 1_000_000, List.of(new RunPlan.Segment(t0, t0 + 1_000_000, "normal", 1)))
                 .write(runDir.resolve(RunFiles.RUN_PLAN));
 

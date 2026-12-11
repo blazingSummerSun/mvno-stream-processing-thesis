@@ -7,10 +7,18 @@ import java.util.Map;
 
 /**
  * What the generator is going to do, written as {@code run-plan.json} before t0. The collector needs it while the run
- * is in progress: the warm-up end (to exclude warm-up from the latency histogram) and the MMPP level path (burst ends
- * for the recovery time). All times are epoch microseconds.
+ * is in progress: the run clock (below), the warm-up end (to exclude warm-up from the latency histogram) and the MMPP
+ * level path (burst ends for the recovery time). All times are epoch microseconds on the run clock.
+ *
+ * <p><b>Run clock.</b> The generator stamps {@code scheduledSendTime = startEpochMicros + offset}, and it sends on the
+ * monotonic clock ({@code System.nanoTime()}). The collector therefore reads receive times on the same timeline:
+ * {@code startEpochMicros + (System.nanoTime() - startMonotonicNanos) / 1000}. This needs one shared monotonic clock
+ * (processes on one kernel: containers of one Docker VM, or one host), but it is immune to corrections of the wall
+ * clock during a run: in the Docker Desktop VM the wall clock is stepped back by ~2 ms every 15-30 s (DESIGN.md 4.4),
+ * which made latencies of a few milliseconds negative.
  *
  * @param overrides        run settings that differ from the scenario file (see {@link ExpectedReport#overrides()})
+ * @param startMonotonicNanos t0 as a {@code System.nanoTime()} value of the generator
  * @param plannedEndMicros t0 + scenario duration (the last traffic event is scheduled before it)
  * @param segments         the MMPP level path; the first segment is in the base level
  */
@@ -22,6 +30,7 @@ public record RunPlan(
         String topic,
         int partitions,
         long startEpochMicros,
+        long startMonotonicNanos,
         long warmUpEndMicros,
         long plannedEndMicros,
         List<Segment> segments) {
@@ -79,6 +88,11 @@ public record RunPlan(
             bursts.add(new Burst(first.startMicros(), plannedEndMicros, peak.level(), peak.multiplier()));
         }
         return bursts;
+    }
+
+    /** Now on the run clock (epoch microseconds), for a process on the same kernel as the generator. */
+    public long nowMicros() {
+        return startEpochMicros + Math.floorDiv(System.nanoTime() - startMonotonicNanos, 1_000);
     }
 
     public void write(Path file) {

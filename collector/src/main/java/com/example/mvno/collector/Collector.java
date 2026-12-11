@@ -43,8 +43,9 @@ import tools.jackson.databind.json.JsonMapper;
  * until the end of the run (see {@link EndOfRun}), and writes the results into the run directory.
  *
  * <p>One consumer, one thread, partitions assigned (no consumer group, no rebalances, no commits), read_committed so
- * that only committed output of a transactional producer counts. The receive time of a record is the wall clock read
- * once right after {@code poll()} returned its batch.
+ * that only committed output of a transactional producer counts. The receive time of a record is read once right after
+ * {@code poll()} returned its batch, on the run clock of the generator ({@link RunPlan#nowMicros()}: the generator's
+ * t0 plus the shared monotonic clock), the same timeline as {@code scheduledSendTime}.
  */
 public final class Collector {
 
@@ -118,13 +119,14 @@ public final class Collector {
             consumer.seekToBeginning(partitions);
             LOG.info("Reading {} partitions of {}", partitions.size(), topics);
 
-            run = new Run(plan, writer, nowMicros());
+            run = new Run(plan, writer, plan.nowMicros());
             long start = System.nanoTime();
             EndOfRun endOfRun = new EndOfRun(plan.partitions(), start, config.quietPeriod().toNanos(),
                     config.timeout().toNanos(), config.idleTimeout().toNanos());
             do {
                 ConsumerRecords<byte[], byte[]> records = consumer.poll(POLL_TIMEOUT);
-                long receiveMicros = nowMicros();
+                long receiveMicros = plan.nowMicros(); // run clock: same timeline as scheduledSendTime
+                long receiveWallMicros = wallMicros();  // broker append times are wall clock
                 long batchStart = System.nanoTime();
                 closeSecondsBefore(run, receiveMicros, consumer, partitions);
                 if (!records.isEmpty()) {
@@ -134,7 +136,7 @@ public final class Collector {
                     }
                     run.lastReceive = receiveMicros;
                     for (ConsumerRecord<byte[], byte[]> record : records) {
-                        handle(run, record, receiveMicros);
+                        handle(run, record, receiveMicros, receiveWallMicros);
                     }
                     long batchMicros = (System.nanoTime() - batchStart) / 1_000;
                     run.validity.recordBatch(batchMicros, run.afterWarmUp(receiveMicros));
@@ -155,10 +157,10 @@ public final class Collector {
         }
     }
 
-    private void handle(Run run, ConsumerRecord<byte[], byte[]> record, long receiveMicros) {
+    private void handle(Run run, ConsumerRecord<byte[], byte[]> record, long receiveMicros, long receiveWallMicros) {
         String topic = record.topic();
         run.secReceived++;
-        run.appendAge.record(receiveMicros - record.timestamp() * 1_000, run.afterWarmUp(receiveMicros));
+        run.appendAge.record(receiveWallMicros - record.timestamp() * 1_000, run.afterWarmUp(receiveMicros));
         try {
             if (topic.equals(config.ratedTopic())) {
                 RatedEvent event = codec.decodeRatedEvent(record.value());
@@ -279,6 +281,9 @@ public final class Collector {
         Summary.Retention retention = retention(topics);
         if (!retention.ok()) {
             invalid.add("retention deleted data: log start offsets " + retention.nonZeroLogStartOffsets());
+        }
+        if (run.latency.negative() > 0) {
+            invalid.add(run.latency.negative() + " negative latencies: generator and collector do not share a clock");
         }
         if (!run.undecodable.isEmpty()) {
             invalid.add("undecodable output records: " + run.undecodable);
@@ -414,7 +419,7 @@ public final class Collector {
         return file;
     }
 
-    private static long nowMicros() {
+    private static long wallMicros() {
         Instant now = Instant.now();
         return now.getEpochSecond() * 1_000_000 + now.getNano() / 1_000;
     }
