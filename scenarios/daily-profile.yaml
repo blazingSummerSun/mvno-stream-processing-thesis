@@ -1,0 +1,31 @@
+# RQ2, RQ4: a 24-hour traffic curve compressed into 24 minutes (1 hour = 1 minute), evening peak.
+name: daily-profile
+seed: 1002
+duration: PT24M
+warmUp: PT2M
+rate:
+  profile:
+    type: daily
+    period: PT24M
+    peakRate: 40000
+    # share of peakRate at the middle of each hour 00..23 (UTC of the compressed day)
+    hourlyFactors: [0.15, 0.10, 0.08, 0.07, 0.07, 0.10, 0.20, 0.35, 0.50, 0.60, 0.65, 0.68,
+                    0.70, 0.68, 0.66, 0.65, 0.68, 0.75, 0.85, 0.95, 1.00, 0.90, 0.60, 0.30]
+eventMix: { VOICE: 0.3, SMS: 0.4, DATA: 0.3 }
+messageSize:                      # size of the whole serialized message in bytes
+  VOICE: { type: fixed, size: 512 }
+  SMS:   { type: uniform, min: 400, max: 640 }
+  DATA:  { type: lognormal, median: 600, sigma: 0.3, min: 400, max: 2048 }
+eventTimeDelay: { min: PT0S, max: PT1S }   # eventTime = scheduledSendTime - U(min, max); max < allowedLateness
+invalid:
+  share: 0.005                    # 0.5 % invalid events, all reject reasons equally often
+subscribers:
+  count: 1000000
+  zipfExponent: 0.6               # 1.0 would give the top subscriber ~7 % of events (hot partitions)
+referenceData:
+  seed: 7
+  tariffPlanCount: 20
+  peakHours: { start: "08:00", end: "20:00" }
+window: { size: PT60S, allowedLateness: PT5S }
+validity: { sendLagPercentile: 99.9, maxSendLag: PT0.01S }
+run: { instances: 1, cpus: 2, memory: 2g, p99Target: PT0.5S }

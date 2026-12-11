@@ -1,0 +1,30 @@
+# RQ2, RQ3: input above capacity for several minutes, then back to the base rate (recovery).
+name: sustained-overload
+seed: 1004
+duration: PT15M
+warmUp: PT2M
+rate:
+  profile:
+    type: steps
+    steps:
+      - { at: PT0S, rate: 10000 }
+      - { at: PT4M, rate: 20000 }     # 2x base for 5 minutes
+      - { at: PT9M, rate: 10000 }
+eventMix: { VOICE: 0.3, SMS: 0.4, DATA: 0.3 }
+messageSize:                      # size of the whole serialized message in bytes
+  VOICE: { type: fixed, size: 512 }
+  SMS:   { type: uniform, min: 400, max: 640 }
+  DATA:  { type: lognormal, median: 600, sigma: 0.3, min: 400, max: 2048 }
+eventTimeDelay: { min: PT0S, max: PT1S }   # eventTime = scheduledSendTime - U(min, max); max < allowedLateness
+invalid:
+  share: 0.005                    # 0.5 % invalid events, all reject reasons equally often
+subscribers:
+  count: 1000000
+  zipfExponent: 0.6               # 1.0 would give the top subscriber ~7 % of events (hot partitions)
+referenceData:
+  seed: 7
+  tariffPlanCount: 20
+  peakHours: { start: "08:00", end: "20:00" }
+window: { size: PT60S, allowedLateness: PT5S }
+validity: { sendLagPercentile: 99.9, maxSendLag: PT0.01S }
+run: { instances: 1, cpus: 2, memory: 2g, p99Target: PT0.5S }
