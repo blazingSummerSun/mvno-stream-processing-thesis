@@ -1,0 +1,86 @@
+{
+  "scenario" : "capacity-short",
+  "seed" : 9001,
+  "rateScale" : 1.0,
+  "topic" : "cdr-events",
+  "partitions" : 12,
+  "startEpochMicros" : 1797014305055871,
+  "endEpochMicros" : 1797014421840627,
+  "warmUpEndMicros" : 1797014315055871,
+  "firstEventId" : 1,
+  "lastEventId" : 16493756,
+  "eventsPlanned" : 16493756,
+  "eventsSent" : 16493768,
+  "eventsAcked" : 16493768,
+  "producerErrors" : 0,
+  "validEvents" : 16411376,
+  "rejected" : {
+    "MALFORMED_PAYLOAD" : 16228,
+    "MISSING_FIELD" : 16554,
+    "OUT_OF_RANGE" : 16644,
+    "INCONSISTENT_USAGE" : 16434,
+    "UNKNOWN_SUBSCRIBER" : 16520
+  },
+  "perType" : {
+    "VOICE" : {
+      "events" : 4924116,
+      "durationSec" : 593762634,
+      "bytes" : 0,
+      "smsCount" : 0,
+      "costMicros" : 1639458463386
+    },
+    "SMS" : {
+      "events" : 6565244,
+      "durationSec" : 0,
+      "bytes" : 0,
+      "smsCount" : 13128265,
+      "costMicros" : 894987332212
+    },
+    "DATA" : {
+      "events" : 4922016,
+      "durationSec" : 0,
+      "bytes" : 16230625676068,
+      "smsCount" : 0,
+      "costMicros" : 263318807274
+    }
+  },
+  "totalCostMicros" : 2797764602872,
+  "partitionLoad" : {
+    "shares" : [ 0.08338312995536008, 0.08501514148748168, 0.08356641143472718, 0.08315286099782244, 0.08450888930332182, 0.08265673385734577, 0.08291519530178572, 0.0822104437582319, 0.0813916490579829, 0.0832670860415299, 0.08251662022889146, 0.08541583857551913 ],
+    "maxToMean" : 1.0249900629062294
+  },
+  "flush" : {
+    "msisdn" : "999000000000",
+    "firstEventId" : 16493757,
+    "count" : 12,
+    "eventTimeMicros" : 1797014466000000
+  },
+  "sendLagAfterWarmUp" : {
+    "count" : 15993446,
+    "p50Micros" : 0,
+    "p99Micros" : 5296127,
+    "p999Micros" : 5341183,
+    "maxMicros" : 5345279
+  },
+  "sendLagWholeRun" : {
+    "count" : 16493756,
+    "p50Micros" : 0,
+    "p99Micros" : 5296127,
+    "p999Micros" : 5341183,
+    "maxMicros" : 5345279
+  },
+  "producerConfig" : {
+    "acks" : "all",
+    "enable.idempotence" : "true",
+    "linger.ms" : "1",
+    "batch.size" : "131072",
+    "buffer.memory" : "268435456",
+    "compression.type" : "none",
+    "client.id" : "generator",
+    "bootstrap.servers" : "localhost:9094",
+    "key.serializer" : "org.apache.kafka.common.serialization.ByteArraySerializer",
+    "value.serializer" : "org.apache.kafka.common.serialization.ByteArraySerializer"
+  },
+  "valid" : false,
+  "invalidReasons" : [ "send lag p99.9 after warm-up = 5341183 us > 10000 us" ]
+}

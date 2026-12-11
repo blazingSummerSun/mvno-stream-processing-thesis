@@ -1,0 +1,167 @@
+21:43:08.568 INFO  [main] c.e.m.g.GeneratorMain - Generator config: GeneratorConfig[scenarioFile=/private/tmp/claude-501/-Users-xtxrnvl-IdeaProjects-mvno/e8e5878d-f321-4133-a8a9-cd0f412d1154/scratchpad/confirm-150k.yaml, bootstrapServers=localhost:9094, topic=cdr-events, metricsPort=8080, outputDir=/private/tmp/claude-501/-Users-xtxrnvl-IdeaProjects-mvno/e8e5878d-f321-4133-a8a9-cd0f412d1154/scratchpad/confirm-150k, rateScale=1.0, spinThreshold=PT0.0001S, startDelay=PT2S, sink=kafka]
+21:43:08.589 INFO  [main] c.e.m.g.GeneratorMain - Scenario (resolved, rates x 1.0):
+---
+name: "confirm-150k"
+seed: 9001
+duration: "PT1M30S"
+warmUp: "PT15S"
+rate:
+  profile: !<constant>
+    rate: 150000.0
+  mmpp:
+    levels:
+    - name: "normal"
+      multiplier: 1.0
+    transitionRates: {}
+eventMix:
+  VOICE: 0.3
+  SMS: 0.4
+  DATA: 0.3
+messageSize:
+  VOICE: !<fixed>
+    size: 512
+  SMS: !<uniform>
+    min: 400
+    max: 640
+  DATA: !<lognormal>
+    median: 600.0
+    sigma: 0.3
+    min: 400
+    max: 2048
+usage:
+  voiceDurationSecMean: 120.0
+  smsCountMax: 3
+  dataBytesMedian: 2000000.0
+  dataBytesSigma: 1.0
+  cellCount: 10000
+eventTimeDelay:
+  min: "PT0S"
+  max: "PT1S"
+invalid:
+  share: 0.005
+  weights:
+    MALFORMED_PAYLOAD: 1.0
+    MISSING_FIELD: 1.0
+    OUT_OF_RANGE: 1.0
+    INCONSISTENT_USAGE: 1.0
+    UNKNOWN_SUBSCRIBER: 1.0
+subscribers:
+  count: 1000000
+  zipfExponent: 0.6
+referenceData:
+  seed: 7
+  tariffPlanCount: 20
+  peakHours:
+    start: "08:00:00"
+    end: "20:00:00"
+window:
+  size: "PT1M"
+  allowedLateness: "PT5S"
+validity:
+  sendLagPercentile: 99.9
+  maxSendLag: "PT0.01S"
+producer: {}
+run:
+  instances: 1
+  cpus: 2.0
+  memory: "2g"
+  p99Target: "PT0.5S"
+  restartAt: null
+
+21:43:08.783 INFO  [main] c.e.m.g.GeneratorMain - Topic cdr-events has 12 partitions; producer config: {acks=all, enable.idempotence=true, linger.ms=5, batch.size=131072, buffer.memory=268435456, compression.type=none, client.id=generator, bootstrap.servers=localhost:9094, key.serializer=org.apache.kafka.common.serialization.ByteArraySerializer, value.serializer=org.apache.kafka.common.serialization.ByteArraySerializer}
+21:43:08.807 INFO  [main] c.e.m.g.GeneratorMain - Metrics at http://localhost:8080/metrics
+21:43:08.808 INFO  [main] c.e.m.g.Generator - MMPP path: 1 segments over PT1M30S
+21:43:09.878 INFO  [reporter] c.e.m.g.Generator - t=0s target=0/s sent=0/s acked=0/s errors=0 lag p50=0us p99=0us max=0us
+21:43:10.880 INFO  [reporter] c.e.m.g.Generator - t=0s target=150000/s sent=0/s acked=0/s errors=0 lag p50=0us p99=0us max=0us
+21:43:11.877 INFO  [reporter] c.e.m.g.Generator - t=1s target=150000/s sent=150912/s acked=149789/s errors=0 lag p50=0us p99=30319us max=31663us
+21:43:12.878 INFO  [reporter] c.e.m.g.Generator - t=2s target=150000/s sent=149290/s acked=149513/s errors=0 lag p50=0us p99=1772us max=4355us
+21:43:13.877 INFO  [reporter] c.e.m.g.Generator - t=3s target=150000/s sent=150070/s acked=149805/s errors=0 lag p50=0us p99=584us max=2567us
+21:43:14.879 INFO  [reporter] c.e.m.g.Generator - t=4s target=150000/s sent=150107/s acked=150364/s errors=0 lag p50=0us p99=121us max=4851us
+21:43:15.882 INFO  [reporter] c.e.m.g.Generator - t=5s target=150000/s sent=150276/s acked=149937/s errors=0 lag p50=0us p99=9us max=690us
+21:43:16.881 INFO  [reporter] c.e.m.g.Generator - t=6s target=150000/s sent=149655/s acked=150040/s errors=0 lag p50=0us p99=5us max=1416us
+21:43:17.879 INFO  [reporter] c.e.m.g.Generator - t=7s target=150000/s sent=150038/s acked=150006/s errors=0 lag p50=0us p99=4363us max=8935us
+21:43:18.877 INFO  [reporter] c.e.m.g.Generator - t=8s target=150000/s sent=149905/s acked=149305/s errors=0 lag p50=0us p99=163us max=2523us
+21:43:19.881 INFO  [reporter] c.e.m.g.Generator - t=9s target=150000/s sent=149406/s acked=150033/s errors=0 lag p50=0us p99=145us max=3349us
+21:43:20.877 INFO  [reporter] c.e.m.g.Generator - t=10s target=150000/s sent=150035/s acked=149407/s errors=0 lag p50=0us p99=627us max=2965us
+21:43:21.879 INFO  [reporter] c.e.m.g.Generator - t=11s target=150000/s sent=150359/s acked=151151/s errors=0 lag p50=0us p99=962us max=4243us
+21:43:22.877 INFO  [reporter] c.e.m.g.Generator - t=12s target=150000/s sent=150584/s acked=150435/s errors=0 lag p50=0us p99=137us max=2365us
+21:43:23.877 INFO  [reporter] c.e.m.g.Generator - t=13s target=150000/s sent=150530/s acked=150358/s errors=0 lag p50=0us p99=359us max=3373us
+21:43:24.878 INFO  [reporter] c.e.m.g.Generator - t=14s target=150000/s sent=149953/s acked=149964/s errors=0 lag p50=0us p99=578us max=2131us
+21:43:25.878 INFO  [reporter] c.e.m.g.Generator - t=15s target=150000/s sent=149300/s acked=149529/s errors=0 lag p50=0us p99=124us max=1893us
+21:43:26.879 INFO  [reporter] c.e.m.g.Generator - t=16s target=150000/s sent=149938/s acked=149749/s errors=0 lag p50=0us p99=1334us max=6195us
+21:43:27.877 INFO  [reporter] c.e.m.g.Generator - t=17s target=150000/s sent=149992/s acked=150254/s errors=0 lag p50=0us p99=2us max=427us
+21:43:28.879 INFO  [reporter] c.e.m.g.Generator - t=18s target=150000/s sent=150295/s acked=150286/s errors=0 lag p50=0us p99=2777us max=4615us
+21:43:29.880 INFO  [reporter] c.e.m.g.Generator - t=19s target=150000/s sent=150708/s acked=150548/s errors=0 lag p50=0us p99=623us max=2499us
+21:43:30.876 INFO  [reporter] c.e.m.g.Generator - t=20s target=150000/s sent=150229/s acked=150210/s errors=0 lag p50=0us p99=69us max=1024us
+21:43:31.878 INFO  [reporter] c.e.m.g.Generator - t=21s target=150000/s sent=150102/s acked=150421/s errors=0 lag p50=0us p99=284us max=1840us
+21:43:32.877 INFO  [reporter] c.e.m.g.Generator - t=22s target=150000/s sent=149637/s acked=149261/s errors=0 lag p50=0us p99=3us max=905us
+21:43:33.877 INFO  [reporter] c.e.m.g.Generator - t=23s target=150000/s sent=149747/s acked=149864/s errors=0 lag p50=0us p99=565us max=3383us
+21:43:34.878 INFO  [reporter] c.e.m.g.Generator - t=24s target=150000/s sent=149833/s acked=145743/s errors=0 lag p50=0us p99=1749us max=4017us
+21:43:35.875 INFO  [reporter] c.e.m.g.Generator - t=25s target=150000/s sent=148931/s acked=152805/s errors=0 lag p50=0us p99=62us max=1531us
+21:43:36.880 INFO  [reporter] c.e.m.g.Generator - t=26s target=150000/s sent=150278/s acked=150549/s errors=0 lag p50=0us p99=20us max=1553us
+21:43:37.880 INFO  [reporter] c.e.m.g.Generator - t=27s target=150000/s sent=149720/s acked=149318/s errors=0 lag p50=0us p99=276us max=2071us
+21:43:38.879 INFO  [reporter] c.e.m.g.Generator - t=28s target=150000/s sent=149923/s acked=150436/s errors=0 lag p50=0us p99=1303us max=3519us
+21:43:39.877 INFO  [reporter] c.e.m.g.Generator - t=29s target=150000/s sent=150717/s acked=150676/s errors=0 lag p50=0us p99=8us max=1203us
+21:43:40.876 INFO  [reporter] c.e.m.g.Generator - t=30s target=150000/s sent=150171/s acked=150289/s errors=0 lag p50=0us p99=1us max=1606us
+21:43:41.877 INFO  [reporter] c.e.m.g.Generator - t=31s target=150000/s sent=149760/s acked=149682/s errors=0 lag p50=0us p99=2us max=643us
+21:43:42.876 INFO  [reporter] c.e.m.g.Generator - t=32s target=150000/s sent=149808/s acked=149745/s errors=0 lag p50=0us p99=8135us max=11167us
+21:43:43.876 INFO  [reporter] c.e.m.g.Generator - t=33s target=150000/s sent=150104/s acked=149890/s errors=0 lag p50=0us p99=9us max=563us
+21:43:44.876 INFO  [reporter] c.e.m.g.Generator - t=34s target=150000/s sent=149920/s acked=149744/s errors=0 lag p50=0us p99=51us max=4483us
+21:43:45.878 INFO  [reporter] c.e.m.g.Generator - t=35s target=150000/s sent=150709/s acked=150954/s errors=0 lag p50=0us p99=1us max=1177us
+21:43:46.875 INFO  [reporter] c.e.m.g.Generator - t=36s target=150000/s sent=149441/s acked=149428/s errors=0 lag p50=0us p99=32us max=949us
+21:43:47.880 INFO  [reporter] c.e.m.g.Generator - t=37s target=150000/s sent=150300/s acked=150672/s errors=0 lag p50=0us p99=1us max=1648us
+21:43:48.875 INFO  [reporter] c.e.m.g.Generator - t=38s target=150000/s sent=150087/s acked=149797/s errors=0 lag p50=0us p99=1us max=1161us
+21:43:49.879 INFO  [reporter] c.e.m.g.Generator - t=39s target=150000/s sent=150465/s acked=150496/s errors=0 lag p50=0us p99=2us max=315us
+21:43:50.876 INFO  [reporter] c.e.m.g.Generator - t=40s target=150000/s sent=150025/s acked=150066/s errors=0 lag p50=0us p99=2475us max=3869us
+21:43:51.877 INFO  [reporter] c.e.m.g.Generator - t=41s target=150000/s sent=149135/s acked=148776/s errors=0 lag p50=0us p99=136us max=1496us
+21:43:52.876 INFO  [reporter] c.e.m.g.Generator - t=42s target=150000/s sent=149846/s acked=149850/s errors=0 lag p50=0us p99=2us max=665us
+21:43:53.878 INFO  [reporter] c.e.m.g.Generator - t=43s target=150000/s sent=150600/s acked=150732/s errors=0 lag p50=0us p99=168us max=1676us
+21:43:54.881 INFO  [reporter] c.e.m.g.Generator - t=44s target=150000/s sent=150001/s acked=137935/s errors=0 lag p50=0us p99=7451us max=8495us
+21:43:55.874 INFO  [reporter] c.e.m.g.Generator - t=45s target=150000/s sent=150425/s acked=162484/s errors=0 lag p50=0us p99=4155us max=6511us
+21:43:56.874 INFO  [reporter] c.e.m.g.Generator - t=46s target=150000/s sent=149201/s acked=149570/s errors=0 lag p50=0us p99=0us max=555us
+21:43:57.875 INFO  [reporter] c.e.m.g.Generator - t=47s target=150000/s sent=149991/s acked=150053/s errors=0 lag p50=0us p99=625us max=4823us
+21:43:58.875 INFO  [reporter] c.e.m.g.Generator - t=48s target=150000/s sent=149751/s acked=149489/s errors=0 lag p50=0us p99=68us max=1980us
+21:43:59.876 INFO  [reporter] c.e.m.g.Generator - t=49s target=150000/s sent=149791/s acked=149004/s errors=0 lag p50=0us p99=32us max=802us
+21:44:00.876 INFO  [reporter] c.e.m.g.Generator - t=50s target=150000/s sent=149994/s acked=150393/s errors=0 lag p50=0us p99=55us max=2623us
+21:44:01.876 INFO  [reporter] c.e.m.g.Generator - t=51s target=150000/s sent=150211/s acked=150497/s errors=0 lag p50=0us p99=15us max=667us
+21:44:02.877 INFO  [reporter] c.e.m.g.Generator - t=52s target=150000/s sent=150098/s acked=150165/s errors=0 lag p50=0us p99=15023us max=21103us
+21:44:03.874 INFO  [reporter] c.e.m.g.Generator - t=53s target=150000/s sent=149713/s acked=149674/s errors=0 lag p50=0us p99=301us max=1703us
+21:44:04.874 INFO  [reporter] c.e.m.g.Generator - t=54s target=150000/s sent=149546/s acked=149769/s errors=0 lag p50=0us p99=551us max=3229us
+21:44:05.875 INFO  [reporter] c.e.m.g.Generator - t=55s target=150000/s sent=150049/s acked=149794/s errors=0 lag p50=0us p99=51us max=2071us
+21:44:06.874 INFO  [reporter] c.e.m.g.Generator - t=56s target=150000/s sent=149757/s acked=149491/s errors=0 lag p50=0us p99=365us max=1332us
+21:44:07.874 INFO  [reporter] c.e.m.g.Generator - t=57s target=150000/s sent=149941/s acked=145550/s errors=0 lag p50=0us p99=4423us max=7267us
+21:44:08.878 INFO  [reporter] c.e.m.g.Generator - t=58s target=150000/s sent=149959/s acked=154626/s errors=0 lag p50=0us p99=492us max=1710us
+21:44:09.876 INFO  [reporter] c.e.m.g.Generator - t=59s target=150000/s sent=150100/s acked=150554/s errors=0 lag p50=0us p99=10us max=1028us
+21:44:10.876 INFO  [reporter] c.e.m.g.Generator - t=60s target=150000/s sent=150262/s acked=149767/s errors=0 lag p50=0us p99=1us max=516us
+21:44:11.878 INFO  [reporter] c.e.m.g.Generator - t=61s target=150000/s sent=150330/s acked=150566/s errors=0 lag p50=0us p99=1527us max=3183us
+21:44:12.877 INFO  [reporter] c.e.m.g.Generator - t=62s target=150000/s sent=150274/s acked=149978/s errors=0 lag p50=0us p99=216us max=3249us
+21:44:13.875 INFO  [reporter] c.e.m.g.Generator - t=63s target=150000/s sent=150447/s acked=121326/s errors=0 lag p50=0us p99=84991us max=93311us
+21:44:14.878 INFO  [reporter] c.e.m.g.Generator - t=64s target=150000/s sent=149891/s acked=135617/s errors=0 lag p50=0us p99=371us max=2319us
+21:44:15.873 INFO  [reporter] c.e.m.g.Generator - t=65s target=150000/s sent=150146/s acked=193808/s errors=0 lag p50=0us p99=6us max=1727us
+21:44:16.873 INFO  [reporter] c.e.m.g.Generator - t=66s target=150000/s sent=149924/s acked=150409/s errors=0 lag p50=0us p99=2055us max=5723us
+21:44:17.875 INFO  [reporter] c.e.m.g.Generator - t=67s target=150000/s sent=150375/s acked=149877/s errors=0 lag p50=0us p99=1710us max=9167us
+21:44:18.878 INFO  [reporter] c.e.m.g.Generator - t=68s target=150000/s sent=150543/s acked=150627/s errors=0 lag p50=0us p99=510us max=2997us
+21:44:19.876 INFO  [reporter] c.e.m.g.Generator - t=69s target=150000/s sent=149345/s acked=149500/s errors=0 lag p50=0us p99=668us max=3489us
+21:44:20.874 INFO  [reporter] c.e.m.g.Generator - t=70s target=150000/s sent=150493/s acked=150513/s errors=0 lag p50=0us p99=545us max=2967us
+21:44:21.878 INFO  [reporter] c.e.m.g.Generator - t=71s target=150000/s sent=149767/s acked=149558/s errors=0 lag p50=0us p99=696us max=3383us
+21:44:22.874 INFO  [reporter] c.e.m.g.Generator - t=72s target=150000/s sent=150212/s acked=147148/s errors=0 lag p50=0us p99=963us max=3013us
+21:44:23.873 INFO  [reporter] c.e.m.g.Generator - t=73s target=150000/s sent=149378/s acked=152922/s errors=0 lag p50=0us p99=279us max=1720us
+21:44:24.876 INFO  [reporter] c.e.m.g.Generator - t=74s target=150000/s sent=150088/s acked=149744/s errors=0 lag p50=0us p99=2001us max=4431us
+21:44:25.873 INFO  [reporter] c.e.m.g.Generator - t=75s target=150000/s sent=149564/s acked=149072/s errors=0 lag p50=0us p99=1036us max=3575us
+21:44:26.875 INFO  [reporter] c.e.m.g.Generator - t=76s target=150000/s sent=149489/s acked=148975/s errors=0 lag p50=0us p99=193us max=939us
+21:44:27.873 INFO  [reporter] c.e.m.g.Generator - t=77s target=150000/s sent=149632/s acked=150490/s errors=0 lag p50=0us p99=314us max=1484us
+21:44:28.877 INFO  [reporter] c.e.m.g.Generator - t=78s target=150000/s sent=150422/s acked=142994/s errors=0 lag p50=0us p99=2373us max=7563us
+21:44:29.874 INFO  [reporter] c.e.m.g.Generator - t=79s target=150000/s sent=149542/s acked=157020/s errors=0 lag p50=0us p99=74us max=547us
+21:44:30.872 INFO  [reporter] c.e.m.g.Generator - t=80s target=150000/s sent=149836/s acked=149837/s errors=0 lag p50=0us p99=649us max=2699us
+21:44:31.873 INFO  [reporter] c.e.m.g.Generator - t=81s target=150000/s sent=149349/s acked=149563/s errors=0 lag p50=0us p99=196us max=1938us
+21:44:32.875 INFO  [reporter] c.e.m.g.Generator - t=82s target=150000/s sent=150184/s acked=150047/s errors=0 lag p50=0us p99=11223us max=16047us
+21:44:33.872 INFO  [reporter] c.e.m.g.Generator - t=83s target=150000/s sent=150208/s acked=150194/s errors=0 lag p50=0us p99=2us max=1145us
+21:44:34.874 INFO  [reporter] c.e.m.g.Generator - t=84s target=150000/s sent=150217/s acked=150106/s errors=0 lag p50=0us p99=55us max=649us
+21:44:35.872 INFO  [reporter] c.e.m.g.Generator - t=85s target=150000/s sent=150973/s acked=150671/s errors=0 lag p50=0us p99=15us max=1379us
+21:44:36.872 INFO  [reporter] c.e.m.g.Generator - t=86s target=150000/s sent=150221/s acked=150563/s errors=0 lag p50=0us p99=114us max=3029us
+21:44:37.872 INFO  [reporter] c.e.m.g.Generator - t=87s target=150000/s sent=150008/s acked=149885/s errors=0 lag p50=0us p99=21631us max=23439us
+21:44:38.874 INFO  [reporter] c.e.m.g.Generator - t=88s target=150000/s sent=150062/s acked=150146/s errors=0 lag p50=0us p99=456us max=2387us
+21:44:39.876 INFO  [reporter] c.e.m.g.Generator - t=89s target=150000/s sent=149423/s acked=149621/s errors=0 lag p50=0us p99=1us max=271us
+21:44:40.873 INFO  [main] c.e.m.g.Generator - All events sent; waited 3 ms for the last acknowledgements
+21:44:40.876 INFO  [reporter] c.e.m.g.Generator - t=89s target=150000/s sent=149113/s acked=149866/s errors=0 lag p50=0us p99=0us max=1081us
+21:44:40.893 INFO  [main] c.e.m.g.GeneratorMain - Wrote /private/tmp/claude-501/-Users-xtxrnvl-IdeaProjects-mvno/e8e5878d-f321-4133-a8a9-cd0f412d1154/scratchpad/confirm-150k/expected.json: 13499327 events, 13431922 valid, run INVALID [send lag p99.9 after warm-up = 46783 us > 10000 us]

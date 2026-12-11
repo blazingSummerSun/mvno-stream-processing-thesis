@@ -260,6 +260,7 @@ same machine (infra compose, 12 partitions); generator on the host, JDK 25, ZGC,
 30/40/30, 400-2048 B messages (mean ~550 B), 0.5 % invalid, 1M subscribers, Zipf 0.6 (partition load
 max/mean = 1.025). Scenario `generator-capacity.yaml` and shorter variants of it; the per-second log lines are
 summarised as the worst 1-s p99 and max of the send lag, after the first 2 s of each step.
+Raw logs, scenario files and `expected.json` of every run: `docs/measurements/2026-12-11-generator-capacity-host/`.
 
 Cells: worst 1-s p99 / max send lag in the step.
 
