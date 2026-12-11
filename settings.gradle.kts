@@ -11,5 +11,6 @@ include(
     "pipeline-kafka-streams",
     "pipeline-pekko",
     "pipeline-vthreads",
+    "pipeline-baseline",
     "benchmarks-jmh",
 )
