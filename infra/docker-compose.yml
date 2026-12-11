@@ -1,7 +1,24 @@
-# Local experiment infrastructure: single-node KRaft Kafka, Prometheus, Grafana.
-# Start: docker compose -f infra/docker-compose.yml up -d
-# No volumes: every `up` starts from an empty broker (topics are created explicitly per run).
+# Local experiment infrastructure: single-node KRaft Kafka, Prometheus, Grafana, and (under profiles) the
+# experiment processes: generator + collector (profile `experiment`) and the pipeline under test (one profile per
+# variant, e.g. `baseline`). Resources and JVM flags come from infra/.env (docs/DESIGN.md 2.2).
+# Start the infrastructure: docker compose -f infra/docker-compose.yml up -d
+# A run: scripts/run-smoke.sh (later scripts/run-scenario.sh). Generator and collector always run in containers of
+# this Docker VM, so they share one clock (DESIGN.md 4.4).
+# No volumes for the broker: every `up` starts from an empty broker (topics are created explicitly per run).
 name: mvno
+
+# Shared by generator, collector and pipelines.
+x-jvm-service: &jvm-service
+  build:
+    context: ..
+    dockerfile: infra/docker/Dockerfile
+  volumes:
+    - ../results:/results
+    - ../scenarios:/scenarios:ro
+  depends_on:
+    kafka:
+      condition: service_healthy
+  networks: [mvno]
 
 services:
   kafka:
@@ -10,7 +27,11 @@ services:
     hostname: kafka
     ports:
       - "9094:9094"                  # EXTERNAL listener for the host (localhost:9094)
+    cpuset: "${KAFKA_CPUSET}"
+    cpus: ${KAFKA_CPUS}
+    mem_limit: ${KAFKA_MEM}
     environment:
+      KAFKA_HEAP_OPTS: ${KAFKA_HEAP_OPTS}
       CLUSTER_ID: "mvno-kraft-cluster-0001"
       KAFKA_NODE_ID: 1
       KAFKA_LOG_DIRS: /var/lib/kafka/data   # scripts/create-topics.sh reports the free disk here
@@ -42,6 +63,8 @@ services:
   prometheus:
     image: prom/prometheus:v3.16.0
     container_name: prometheus
+    cpuset: "${MONITORING_CPUSET}"
+    mem_limit: ${MONITORING_MEM}
     ports:
       - "9090:9090"
     volumes:
@@ -52,6 +75,8 @@ services:
   grafana:
     image: grafana/grafana:13.4.0
     container_name: grafana
+    cpuset: "${MONITORING_CPUSET}"
+    mem_limit: ${MONITORING_MEM}
     ports:
       - "3000:3000"
     environment:
@@ -64,6 +89,76 @@ services:
     depends_on:
       - prometheus
     networks: [mvno]
+
+  # One-shot: runs the scenario and exits (exit code 0 = valid run, 2 = invalid). Writes run-plan.json,
+  # valid-ids.bin and expected.json into the run directory /results/${RUN_PATH}.
+  generator:
+    <<: *jvm-service
+    profiles: [experiment]
+    build:
+      context: ..
+      dockerfile: infra/docker/Dockerfile
+      args: { MODULE: generator, MAIN_CLASS: com.example.mvno.generator.GeneratorMain }
+    image: mvno/generator:dev
+    container_name: generator
+    hostname: generator
+    cpuset: "${GENERATOR_CPUSET}"
+    cpus: ${GENERATOR_CPUS}
+    mem_limit: ${GENERATOR_MEM}
+    environment:
+      JAVA_OPTS: ${GENERATOR_JAVA_OPTS}
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      GEN_SCENARIO: ${SCENARIO_FILE:-/scenarios/short-bursts.yaml}
+      GEN_OUTPUT_DIR: /results/${RUN_PATH:-adhoc}
+      GEN_RATE_SCALE: ${GEN_RATE_SCALE:-}
+      GEN_DURATION: ${GEN_DURATION:-}
+      GEN_WARMUP: ${GEN_WARMUP:-}
+      GEN_SEED: ${GEN_SEED:-}
+      GEN_SINK: ${GEN_SINK:-kafka}
+
+  # Waits for run-plan.json, reads the output topics until the end of the run, writes the results and exits.
+  collector:
+    <<: *jvm-service
+    profiles: [experiment]
+    build:
+      context: ..
+      dockerfile: infra/docker/Dockerfile
+      args: { MODULE: collector, MAIN_CLASS: com.example.mvno.collector.CollectorMain }
+    image: mvno/collector:dev
+    container_name: collector
+    hostname: collector
+    cpuset: "${COLLECTOR_CPUSET}"
+    cpus: ${COLLECTOR_CPUS}
+    mem_limit: ${COLLECTOR_MEM}
+    environment:
+      JAVA_OPTS: ${COLLECTOR_JAVA_OPTS}
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      COLLECTOR_RUN_DIR: /results/${RUN_PATH:-adhoc}
+      COLLECTOR_EXPECT_AGGREGATES: ${COLLECTOR_EXPECT_AGGREGATES:-true}
+      COLLECTOR_PIPELINE_METRICS_URLS: ${COLLECTOR_PIPELINE_METRICS_URLS:-}
+      GIT_COMMIT: ${GIT_COMMIT:-unknown}
+
+  # Pipeline variants: one service per variant, all with the network alias `pipeline` and the same resources.
+  pipeline-baseline:
+    <<: *jvm-service
+    profiles: [baseline]
+    build:
+      context: ..
+      dockerfile: infra/docker/Dockerfile
+      args: { MODULE: pipeline-baseline, MAIN_CLASS: com.example.mvno.baseline.BaselineMain }
+    image: mvno/pipeline-baseline:dev
+    container_name: pipeline-baseline
+    hostname: pipeline-baseline
+    cpuset: "${PIPELINE_CPUSET}"
+    cpus: ${PIPELINE_CPUS}
+    mem_limit: ${PIPELINE_MEM}
+    environment:
+      JAVA_OPTS: ${PIPELINE_JAVA_OPTS}
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      PIPELINE_SCENARIO: ${SCENARIO_FILE:-/scenarios/short-bursts.yaml}
+    networks:
+      mvno:
+        aliases: [pipeline]
 
 networks:
   mvno:

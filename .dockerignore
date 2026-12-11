@@ -1,0 +1,5 @@
+# Docker build context = repository root; only the installed distributions are needed (infra/docker/Dockerfile).
+**
+!generator/build/install/**
+!collector/build/install/**
+!pipeline-*/build/install/**

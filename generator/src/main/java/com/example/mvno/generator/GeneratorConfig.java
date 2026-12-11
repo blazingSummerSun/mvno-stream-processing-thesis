@@ -55,7 +55,7 @@ public record GeneratorConfig(
                 env.getOrDefault("GEN_TOPIC", "cdr-events"),
                 Integer.parseInt(env.getOrDefault("GEN_METRICS_PORT", "8080")),
                 Path.of(env.getOrDefault("GEN_OUTPUT_DIR", "results/generator/" + name + "-" + timestamp)),
-                Double.parseDouble(env.getOrDefault("GEN_RATE_SCALE", "1.0")),
+                Double.parseDouble(orDefault(env, "GEN_RATE_SCALE", "1.0")),
                 Duration.ofNanos(1_000 * Long.parseLong(env.getOrDefault("GEN_SPIN_THRESHOLD_US", "100"))),
                 Duration.ofMillis(Long.parseLong(env.getOrDefault("GEN_START_DELAY_MS", "2000"))),
                 env.getOrDefault("GEN_SINK", "kafka"),
@@ -96,6 +96,12 @@ public record GeneratorConfig(
             overrides.put("GEN_SEED", seed.toString());
         }
         return overrides;
+    }
+
+    /** Blank counts as unset (docker compose passes unset variables as empty strings). */
+    private static String orDefault(Map<String, String> env, String name, String defaultValue) {
+        String value = env.get(name);
+        return value == null || value.isBlank() ? defaultValue : value.trim();
     }
 
     private static <T> T optional(Map<String, String> env, String name, Function<String, T> parse) {
