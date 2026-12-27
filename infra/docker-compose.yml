@@ -160,6 +160,28 @@ services:
       mvno:
         aliases: [pipeline]
 
+  pipeline-vthreads:
+    <<: *jvm-service
+    profiles: [vthreads]
+    build:
+      context: ..
+      dockerfile: infra/docker/Dockerfile
+      args: { MODULE: pipeline-vthreads, MAIN_CLASS: com.example.mvno.pipeline.vthreads.VirtualThreadsPipelineMain }
+    image: mvno/pipeline-vthreads:dev
+    container_name: pipeline-vthreads
+    hostname: pipeline-vthreads
+    cpuset: "${PIPELINE_CPUSET}"
+    cpus: ${PIPELINE_CPUS}
+    mem_limit: ${PIPELINE_MEM}
+    environment:
+      JAVA_OPTS: "${PIPELINE_JAVA_OPTS} --enable-preview"
+      PIPELINE_MAX_POLL_RECORDS: ${PIPELINE_MAX_POLL_RECORDS:-500}
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      PIPELINE_SCENARIO: ${SCENARIO_FILE:-/scenarios/short-bursts.yaml}
+    networks:
+      mvno:
+        aliases: [pipeline]
+
 networks:
   mvno:
     name: mvno

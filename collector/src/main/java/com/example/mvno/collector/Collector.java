@@ -1,9 +1,5 @@
 package com.example.mvno.collector;
 
-import com.example.mvno.common.codec.EventCodec;
-import com.example.mvno.common.model.DeadLetter;
-import com.example.mvno.common.model.RatedEvent;
-import com.example.mvno.common.model.UsageAggregate;
 import com.example.mvno.common.run.ExpectedReport;
 import com.example.mvno.common.run.LagSummary;
 import com.example.mvno.common.run.RunFiles;
@@ -18,21 +14,16 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.OptionalLong;
 import java.util.TreeMap;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import org.HdrHistogram.Histogram;
 import org.apache.kafka.clients.admin.Admin;
 import org.apache.kafka.clients.admin.AdminClientConfig;
 import org.apache.kafka.clients.admin.OffsetSpec;
-import org.apache.kafka.clients.consumer.ConsumerConfig;
-import org.apache.kafka.clients.consumer.ConsumerRecord;
-import org.apache.kafka.clients.consumer.ConsumerRecords;
-import org.apache.kafka.clients.consumer.KafkaConsumer;
 import org.apache.kafka.common.TopicPartition;
-import org.apache.kafka.common.serialization.ByteArrayDeserializer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import tools.jackson.databind.JsonNode;
@@ -42,60 +33,23 @@ import tools.jackson.databind.json.JsonMapper;
  * One collector run. Waits for the generator's {@code run-plan.json}, reads the three output topics from the beginning
  * until the end of the run (see {@link EndOfRun}), and writes the results into the run directory.
  *
- * <p>One consumer, one thread, partitions assigned (no consumer group, no rebalances, no commits), read_committed so
- * that only committed output of a transactional producer counts. The receive time of a record is read once right after
+ * <p>Two independent readers use read_committed and manual partition assignment. Each takes a receive time right after
  * {@code poll()} returned its batch, on the run clock of the generator ({@link RunPlan#nowMicros()}: the generator's
  * t0 plus the shared monotonic clock), the same timeline as {@code scheduledSendTime}.
  */
 public final class Collector {
 
     private static final Logger LOG = LoggerFactory.getLogger(Collector.class);
-    private static final Duration POLL_TIMEOUT = Duration.ofMillis(100);
     private static final Duration FILE_POLL = Duration.ofMillis(100);
     static final String MARKS = "marks.json";
     static final String ENVIRONMENT = "environment.json";
 
     private final CollectorConfig config;
     private final CollectorMetrics metrics;
-    private final EventCodec codec = new EventCodec();
 
     public Collector(CollectorConfig config, MeterRegistry registry) {
         this.config = config;
         this.metrics = new CollectorMetrics(registry);
-    }
-
-    /** Mutable state of the run; only the poll-loop thread touches it. */
-    private final class Run {
-        final RunPlan plan;
-        final LatencyRecorder latency;
-        final DurationRecorder appendAge = new DurationRecorder();
-        final EventLedger ledger = new EventLedger();
-        final AggregateCheck aggregates;
-        final CollectorValidity validity = new CollectorValidity(config.validity());
-        final List<IntervalRow> rows = new ArrayList<>();
-        final Map<String, Long> undecodable = new TreeMap<>();
-        final ResultWriter writer;
-        long second;
-        long secRated;
-        long secDuplicates;
-        long secDeadLetters;
-        long secAggregates;
-        long secReceived;
-        long secBatchMax;
-        Long firstReceive;
-        Long lastReceive;
-
-        Run(RunPlan plan, ResultWriter writer, long nowMicros) {
-            this.plan = plan;
-            this.latency = new LatencyRecorder(plan.warmUpEndMicros());
-            this.aggregates = new AggregateCheck(plan.startEpochMicros());
-            this.writer = writer;
-            this.second = Math.floorDiv(nowMicros, 1_000_000);
-        }
-
-        boolean afterWarmUp(long epochMicros) {
-            return epochMicros >= plan.warmUpEndMicros();
-        }
     }
 
     public Summary run() throws InterruptedException {
@@ -104,52 +58,70 @@ public final class Collector {
         LOG.info("Run plan: {} t0={} warm-up end={} planned end={}, {} partitions, {} bursts, overrides {}",
                 plan.scenario(), plan.startEpochMicros(), plan.warmUpEndMicros(), plan.plannedEndMicros(),
                 plan.partitions(), plan.bursts().size(), plan.overrides());
+        long startNanos = System.nanoTime();
+        long firstSecond = Math.floorDiv(plan.nowMicros(), 1_000_000);
+        var seconds = new LinkedBlockingQueue<CollectorReader.Second>();
+        var drainMonitor = new Object();
+        var events = new CollectorReader(config, metrics, plan, CollectorReader.Kind.EVENTS,
+                seconds, drainMonitor, startNanos, firstSecond);
+        var aggregates = new CollectorReader(config, metrics, plan, CollectorReader.Kind.AGGREGATES,
+                seconds, drainMonitor, startNanos, firstSecond);
+        var endOfRun = new EndOfRun(plan.partitions(), startNanos, config.quietPeriod().toNanos(),
+                config.timeout().toNanos(), config.idleTimeout().toNanos());
 
-        List<String> topics = List.of(config.ratedTopic(), config.aggregatesTopic(), config.deadLetterTopic());
-        EndOfRun.State end;
-        Run run;
-        try (KafkaConsumer<byte[], byte[]> consumer = new KafkaConsumer<>(consumerConfig());
-             ResultWriter writer = new ResultWriter(config.runDir(), plan.startEpochMicros() / 1_000)) {
-            List<TopicPartition> partitions = new ArrayList<>();
-            for (String topic : topics) {
-                consumer.partitionsFor(topic, Duration.ofSeconds(30))
-                        .forEach(p -> partitions.add(new TopicPartition(p.topic(), p.partition())));
+        try (ResultWriter writer = new ResultWriter(config.runDir(), plan.startEpochMicros() / 1_000)) {
+            var timeline = new CollectorTimeline(plan, writer, metrics, config.validity(), firstSecond);
+            EndOfRun.State end;
+            long stopMicros;
+            events.start();
+            aggregates.start();
+            try {
+                do {
+                    var second = seconds.poll(100, TimeUnit.MILLISECONDS);
+                    if (second != null) {
+                        timeline.accept(second);
+                        while ((second = seconds.poll()) != null) {
+                            timeline.accept(second);
+                        }
+                    }
+                    events.checkFailure();
+                    aggregates.checkFailure();
+                    long flushSeen = events.flushSeen();
+                    timeline.publish(plan.nowMicros(), flushSeen);
+                    synchronized (drainMonitor) {
+                        long latestRecord = Math.max(events.lastRecordNanos(), aggregates.lastRecordNanos());
+                        long now = System.nanoTime();
+                        endOfRun.onRecords(latestRecord);
+                        boolean quiet = endOfRun.readyToCheckDrain(now, flushSeen);
+                        events.requestDrain(quiet);
+                        aggregates.requestDrain(quiet);
+                        end = endOfRun.state(now, flushSeen,
+                                events.drained(now, latestRecord) && aggregates.drained(now, latestRecord));
+                        if (end != EndOfRun.State.RUNNING) {
+                            stopMicros = plan.nowMicros();
+                            events.stop(stopMicros);
+                            aggregates.stop(stopMicros);
+                        }
+                    }
+                } while (end == EndOfRun.State.RUNNING);
+            } finally {
+                stopMicros = events.stop(plan.nowMicros());
+                aggregates.stop(stopMicros);
             }
-            consumer.assign(partitions);
-            consumer.seekToBeginning(partitions);
-            LOG.info("Reading {} partitions of {}", partitions.size(), topics);
-
-            run = new Run(plan, writer, plan.nowMicros());
-            long start = System.nanoTime();
-            EndOfRun endOfRun = new EndOfRun(plan.partitions(), start, config.quietPeriod().toNanos(),
-                    config.timeout().toNanos(), config.idleTimeout().toNanos());
-            do {
-                ConsumerRecords<byte[], byte[]> records = consumer.poll(POLL_TIMEOUT);
-                long receiveMicros = plan.nowMicros(); // run clock: same timeline as scheduledSendTime
-                long receiveWallMicros = wallMicros();  // broker append times are wall clock
-                long batchStart = System.nanoTime();
-                closeSecondsBefore(run, receiveMicros, consumer, partitions);
-                if (!records.isEmpty()) {
-                    endOfRun.onRecords(batchStart);
-                    if (run.firstReceive == null) {
-                        run.firstReceive = receiveMicros;
-                    }
-                    run.lastReceive = receiveMicros;
-                    for (ConsumerRecord<byte[], byte[]> record : records) {
-                        handle(run, record, receiveMicros, receiveWallMicros);
-                    }
-                    long batchMicros = (System.nanoTime() - batchStart) / 1_000;
-                    run.validity.recordBatch(batchMicros, run.afterWarmUp(receiveMicros));
-                    run.secBatchMax = Math.max(run.secBatchMax, batchMicros);
-                }
-                end = endOfRun.state(System.nanoTime(), run.ledger.distinctFlushEvents());
-            } while (end == EndOfRun.State.RUNNING);
-            closeSecond(run, consumer, partitions); // the last, partial second
+            var eventState = events.awaitResult();
+            var aggregateState = aggregates.awaitResult();
+            CollectorReader.Second second;
+            while ((second = seconds.poll()) != null) {
+                timeline.accept(second);
+            }
+            timeline.finish(stopMicros, events.flushSeen());
+            timeline.validity.mergeBatchTimes(eventState.batchTimes);
+            timeline.validity.mergeBatchTimes(aggregateState.batchTimes);
             LOG.info("End of run: {} ({} flush events of {}, {} rated events)", end,
-                    run.ledger.distinctFlushEvents(), plan.partitions(), run.ledger.distinctRated());
-            run.writer.timeseries(run.rows);
-            Summary summary = summarize(run, end, topics);
-            run.writer.summary(summary);
+                    events.flushSeen(), plan.partitions(), eventState.ledger.distinctRated());
+            writer.timeseries(timeline.rows);
+            Summary summary = summarize(plan, timeline, eventState, aggregateState, end);
+            writer.summary(summary);
             LOG.info("Wrote {}: valid={} {} lost={} duplicates={} p99={} us", ResultWriter.SUMMARY, summary.valid(),
                     summary.invalidReasons(), summary.events() == null ? "?" : summary.events().lost(),
                     summary.events() == null ? "?" : summary.events().duplicates(), summary.latency().p99Micros());
@@ -157,102 +129,12 @@ public final class Collector {
         }
     }
 
-    private void handle(Run run, ConsumerRecord<byte[], byte[]> record, long receiveMicros, long receiveWallMicros) {
-        String topic = record.topic();
-        run.secReceived++;
-        run.appendAge.record(receiveWallMicros - record.timestamp() * 1_000, run.afterWarmUp(receiveMicros));
-        try {
-            if (topic.equals(config.ratedTopic())) {
-                RatedEvent event = codec.decodeRatedEvent(record.value());
-                switch (run.ledger.onRated(event)) {
-                    case FIRST -> {
-                        run.latency.record(receiveMicros, event.scheduledSendTime());
-                        run.secRated++;
-                        metrics.rated.increment();
-                    }
-                    case DUPLICATE -> {
-                        run.secDuplicates++;
-                        metrics.duplicates.increment();
-                    }
-                    case FLUSH -> LOG.debug("flush event {} from partition {}", event.eventId(), record.partition());
-                }
-            } else if (topic.equals(config.aggregatesTopic())) {
-                UsageAggregate aggregate = codec.decodeUsageAggregate(record.value());
-                run.aggregates.onAggregate(aggregate);
-                run.secAggregates++;
-                metrics.aggregates.increment();
-            } else {
-                DeadLetter deadLetter = codec.decodeDeadLetter(record.value());
-                run.ledger.onDeadLetter(deadLetter);
-                run.secDeadLetters++;
-                metrics.deadLetters.increment();
-            }
-        } catch (RuntimeException e) {
-            if (run.undecodable.merge(topic, 1L, Long::sum) <= 10) {
-                LOG.warn("Undecodable record in {} at offset {}: {}", topic, record.offset(), e.toString());
-            }
-        }
-    }
-
-    /** Closes every second before the one that contains {@code nowMicros}. */
-    private void closeSecondsBefore(Run run, long nowMicros, KafkaConsumer<?, ?> consumer,
-                                    List<TopicPartition> partitions) {
-        long nowSecond = Math.floorDiv(nowMicros, 1_000_000);
-        while (run.second < nowSecond) {
-            closeSecond(run, consumer, partitions);
-            run.second++;
-        }
-    }
-
-    private void closeSecond(Run run, KafkaConsumer<?, ?> consumer, List<TopicPartition> partitions) {
-        long epochSecond = run.second;
-        boolean afterWarmUp = run.afterWarmUp(epochSecond * 1_000_000);
-        Histogram latency = run.latency.closeInterval();
-        Histogram appendAge = run.appendAge.closeInterval();
-        run.writer.interval(epochSecond, latency);
-        CollectorValidity.Sample sample = run.validity.sample(epochSecond, run.secReceived,
-                recordsBehind(consumer, partitions), afterWarmUp);
-        IntervalRow row = new IntervalRow(
-                epochSecond, epochSecond - Math.floorDiv(run.plan.startEpochMicros(), 1_000_000),
-                run.plan.levelAt(epochSecond * 1_000_000), !afterWarmUp,
-                run.secRated, run.secDuplicates, run.secDeadLetters, run.secAggregates,
-                IntervalRow.percentile(latency, 50), IntervalRow.percentile(latency, 90),
-                IntervalRow.percentile(latency, 99), IntervalRow.percentile(latency, 99.9), latency.getMaxValue(),
-                sample.recordsBehind(), sample.behindSeconds() == null ? null : sample.behindSeconds() * 1_000,
-                run.secBatchMax, IntervalRow.percentile(appendAge, 99), appendAge.getMaxValue(), sample.violation());
-        run.rows.add(row);
-        metrics.update(row, run.ledger.distinctFlushEvents());
-        if (epochSecond % 5 == 0 || sample.violation()) {
-            LOG.info("t={}s {} rated={}/s dup={} dl={} agg={} latency p50={}us p99={}us max={}us behind={} batchMax={}us{}",
-                    row.tSecond(), row.level(), row.rated(), row.duplicates(), row.deadLetters(), row.aggregates(),
-                    row.p50Micros(), row.p99Micros(), row.maxMicros(), row.recordsBehind(), row.batchMaxMicros(),
-                    sample.violation() ? " COLLECTOR BEHIND" : "");
-        }
-        run.secRated = 0;
-        run.secDuplicates = 0;
-        run.secDeadLetters = 0;
-        run.secAggregates = 0;
-        run.secReceived = 0;
-        run.secBatchMax = 0;
-    }
-
-    /** Records not yet read on all assigned partitions (local consumer state, no broker call). */
-    private static long recordsBehind(KafkaConsumer<?, ?> consumer, List<TopicPartition> partitions) {
-        long behind = 0;
-        for (TopicPartition tp : partitions) {
-            OptionalLong lag = consumer.currentLag(tp);
-            if (lag.isPresent()) {
-                behind += lag.getAsLong();
-            }
-        }
-        return behind;
-    }
-
-    private Summary summarize(Run run, EndOfRun.State end, List<String> topics) throws InterruptedException {
+    private Summary summarize(RunPlan plan, CollectorTimeline timeline, CollectorReader.State eventState,
+                              CollectorReader.State aggregateState, EndOfRun.State end) throws InterruptedException {
         List<String> invalid = new ArrayList<>();
         if (end != EndOfRun.State.DONE) {
-            invalid.add("incomplete: " + end + " (" + run.ledger.distinctFlushEvents() + " of "
-                    + run.plan.partitions() + " flush events)");
+            invalid.add("incomplete: " + end + " (" + eventState.ledger.distinctFlushEvents() + " of "
+                    + plan.partitions() + " flush events)");
         }
         Path expectedFile = config.runDir().resolve(RunFiles.EXPECTED);
         Path validIdsFile = config.runDir().resolve(RunFiles.VALID_IDS);
@@ -267,33 +149,37 @@ public final class Collector {
         AggregateCheck.Result aggregates = null;
         Summary.Generator generator = null;
         if (expected != null) {
-            events = run.ledger.result(RunFiles.readValidIds(validIdsFile), expected);
+            events = eventState.ledger.result(RunFiles.readValidIds(validIdsFile), expected);
             Long lateDropped = new PipelineMetricsScraper().lateEventsDropped(config.pipelineMetricsUrls());
-            aggregates = run.aggregates.result(events.expectedTotals(), lateDropped, config.expectAggregates());
+            aggregates = aggregateState.aggregates.result(events.expectedTotals(), lateDropped, config.expectAggregates());
             generator = new Summary.Generator(expected.valid(), expected.invalidReasons(),
                     expected.sendLagAfterWarmUp(), expected.eventsSent(), expected.eventsAcked());
             if (!expected.valid()) {
                 invalid.add("generator run invalid: " + expected.invalidReasons());
             }
         }
-        CollectorValidity.Result collector = run.validity.result();
+        CollectorValidity.Result collector = timeline.validity.result();
         invalid.addAll(collector.reasons());
-        Summary.Retention retention = retention(topics);
+        Summary.Retention retention = retention(List.of(config.ratedTopic(), config.aggregatesTopic(), config.deadLetterTopic()));
         if (!retention.ok()) {
             invalid.add("retention deleted data: log start offsets " + retention.nonZeroLogStartOffsets());
         }
-        if (run.latency.negative() > 0) {
-            invalid.add(run.latency.negative() + " negative latencies: generator and collector do not share a clock");
+        if (eventState.latency.negative() > 0) {
+            invalid.add(eventState.latency.negative() + " negative latencies: generator and collector do not share a clock");
         }
-        if (!run.undecodable.isEmpty()) {
-            invalid.add("undecodable output records: " + run.undecodable);
+        Map<String, Long> undecodable = new TreeMap<>(eventState.undecodable);
+        aggregateState.undecodable.forEach((topic, count) -> undecodable.merge(topic, count, Long::sum));
+        if (!undecodable.isEmpty()) {
+            invalid.add("undecodable output records: " + undecodable);
         }
+        Histogram appendAge = eventState.appendAge.total();
+        appendAge.add(aggregateState.appendAge.total());
 
-        List<RecoveryAnalyzer.Second> seconds = run.rows.stream()
+        List<RecoveryAnalyzer.Second> seconds = timeline.rows.stream()
                 .map(r -> new RecoveryAnalyzer.Second(r.epochSecond(), r.level(), r.rated(), r.p99Micros()))
                 .toList();
         RecoveryAnalyzer.Result recovery = new RecoveryAnalyzer(config.recovery())
-                .analyze(seconds, run.plan, RecoveryAnalyzer.references(run.plan, marks()));
+                .analyze(seconds, plan, RecoveryAnalyzer.references(plan, marks()));
 
         Map<String, String> files = new LinkedHashMap<>();
         files.put("runPlan", RunFiles.RUN_PLAN);
@@ -305,14 +191,26 @@ public final class Collector {
 
         return new Summary(
                 config.scenario(), config.variant(), config.runId(), config.gitCommit(), Instant.now().toString(),
-                run.plan.overrides().isEmpty(), run.plan.overrides(),
+                plan.overrides().isEmpty(), plan.overrides(),
                 invalid.isEmpty(), List.copyOf(invalid), end.name(), files,
-                new Summary.Times(run.plan.startEpochMicros(), run.plan.warmUpEndMicros(),
-                        run.plan.plannedEndMicros(), run.firstReceive, run.lastReceive),
-                latency(run.latency),
-                throughput(run),
-                events, aggregates, recovery, collector, LagSummary.of(run.appendAge.total()), retention,
-                run.undecodable, generator, runtime(), environment());
+                new Summary.Times(plan.startEpochMicros(), plan.warmUpEndMicros(),
+                        plan.plannedEndMicros(),
+                        receiveBound(eventState.firstReceive, aggregateState.firstReceive, true),
+                        receiveBound(eventState.lastReceive, aggregateState.lastReceive, false)),
+                latency(eventState.latency),
+                throughput(plan, timeline.rows),
+                events, aggregates, recovery, collector, timeline.lagSampling(), LagSummary.of(appendAge), retention,
+                undecodable, generator, runtime(), environment());
+    }
+
+    private static Long receiveBound(Long events, Long aggregates, boolean first) {
+        if (events == null) {
+            return aggregates;
+        }
+        if (aggregates == null) {
+            return events;
+        }
+        return first ? Math.min(events, aggregates) : Math.max(events, aggregates);
     }
 
     private static Summary.Latency latency(LatencyRecorder recorder) {
@@ -322,12 +220,12 @@ public final class Collector {
                 h.getMaxValue(), h.getTotalCount() == 0 ? 0 : h.getMean(), recorder.negative(), recorder.clipped());
     }
 
-    private static Summary.Throughput throughput(Run run) {
+    private static Summary.Throughput throughput(RunPlan plan, List<IntervalRow> rows) {
         long seconds = 0;
         long total = 0;
         long peak = 0;
-        for (IntervalRow r : run.rows) {
-            if (!r.warmUp() && r.epochSecond() * 1_000_000 < run.plan.plannedEndMicros()) {
+        for (IntervalRow r : rows) {
+            if (!r.warmUp() && r.epochSecond() * 1_000_000 < plan.plannedEndMicros()) {
                 seconds++;
                 total += r.rated();
             }
@@ -387,18 +285,6 @@ public final class Collector {
         return runtime;
     }
 
-    private Map<String, Object> consumerConfig() {
-        Map<String, Object> props = new LinkedHashMap<>();
-        props.put(ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG, config.bootstrapServers());
-        props.put(ConsumerConfig.ISOLATION_LEVEL_CONFIG, "read_committed");
-        props.put(ConsumerConfig.ENABLE_AUTO_COMMIT_CONFIG, false);
-        props.put(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest");
-        props.put(ConsumerConfig.KEY_DESERIALIZER_CLASS_CONFIG, ByteArrayDeserializer.class.getName());
-        props.put(ConsumerConfig.VALUE_DESERIALIZER_CLASS_CONFIG, ByteArrayDeserializer.class.getName());
-        props.put(ConsumerConfig.CLIENT_ID_CONFIG, "collector");
-        return props;
-    }
-
     private static Path waitForFile(Path file, Duration timeout) throws InterruptedException {
         Path found = waitForFileOrNull(file, timeout);
         if (found == null) {
@@ -417,10 +303,5 @@ public final class Collector {
             Thread.sleep(FILE_POLL);
         }
         return file;
-    }
-
-    private static long wallMicros() {
-        Instant now = Instant.now();
-        return now.getEpochSecond() * 1_000_000 + now.getNano() / 1_000;
     }
 }

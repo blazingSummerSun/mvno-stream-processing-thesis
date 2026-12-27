@@ -15,8 +15,9 @@ final class CollectorMetrics {
     private volatile double latencyP50;
     private volatile double latencyP99;
     private volatile double latencyMax;
-    private volatile double recordsBehind;
-    private volatile double behindSeconds;
+    private volatile double recordsBehind = Double.NaN;
+    private volatile double lagSampleSkewSeconds = Double.NaN;
+    private volatile double behindSeconds = Double.NaN;
     private volatile double batchMax;
     private volatile double appendAgeP99;
     private volatile double appendAgeMax;
@@ -33,6 +34,7 @@ final class CollectorMetrics {
         gauge(registry, "collector.latency.p99.seconds", () -> latencyP99);
         gauge(registry, "collector.latency.max.seconds", () -> latencyMax);
         gauge(registry, "collector.records.behind", () -> recordsBehind);
+        gauge(registry, "collector.lag.sample.skew.seconds", () -> lagSampleSkewSeconds);
         gauge(registry, "collector.behind.seconds", () -> behindSeconds);
         gauge(registry, "collector.batch.time.max.seconds", () -> batchMax);
         gauge(registry, "collector.append.age.p99.seconds", () -> appendAgeP99);
@@ -41,14 +43,16 @@ final class CollectorMetrics {
     }
 
     private static void gauge(MeterRegistry registry, String name, DoubleSupplier value) {
-        Gauge.builder(name, value, DoubleSupplier::getAsDouble).register(registry);
+        Gauge.builder(name, value, DoubleSupplier::getAsDouble).strongReference(true).register(registry);
     }
 
     void update(IntervalRow row, long flushEventsSeen) {
         latencyP50 = row.p50Micros() / 1e6;
         latencyP99 = row.p99Micros() / 1e6;
         latencyMax = row.maxMicros() / 1e6;
-        recordsBehind = row.recordsBehind();
+        recordsBehind = row.recordsBehind() == null ? Double.NaN : row.recordsBehind();
+        Long skewMicros = row.lagSampleSkewMicros();
+        lagSampleSkewSeconds = skewMicros == null ? Double.NaN : skewMicros / 1e6;
         behindSeconds = row.behindMillis() == null ? Double.NaN : row.behindMillis() / 1e3;
         batchMax = row.batchMaxMicros() / 1e6;
         appendAgeP99 = row.appendAgeP99Micros() / 1e6;

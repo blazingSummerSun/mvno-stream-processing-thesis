@@ -20,16 +20,28 @@ record IntervalRow(
         long p99Micros,
         long p999Micros,
         long maxMicros,
-        long recordsBehind,
+        Long recordsBehind,
         Double behindMillis,
         long batchMaxMicros,
         long appendAgeP99Micros,
         long appendAgeMaxMicros,
-        boolean collectorViolation) {
+        boolean collectorViolation,
+        LagSample ratedLag,
+        LagSample aggregateLag) {
+
+    /** No timestamp means the reader missed the interval. A timestamp with no lag means Kafka lag was unknown. */
+    record LagSample(Long sampledAtMicros, Long recordsBehind) {
+        static final LagSample MISSING = new LagSample(null, null);
+
+        String status() {
+            return sampledAtMicros == null ? "MISSING" : recordsBehind == null ? "UNKNOWN" : "KNOWN";
+        }
+    }
 
     static final String CSV_HEADER = "epochSecond,tSecond,level,warmUp,rated,duplicates,deadLetters,aggregates,"
             + "p50Ms,p90Ms,p99Ms,p999Ms,maxMs,recordsBehind,behindMs,batchMaxMs,appendAgeP99Ms,appendAgeMaxMs,"
-            + "collectorViolation";
+            + "collectorViolation,ratedLagStatus,aggregateLagStatus,ratedLagSampleMicros,aggregateLagSampleMicros,"
+            + "lagSampleSkewMicros,ratedAndDeadLetterRecordsBehind,aggregateRecordsBehind";
 
     static long percentile(Histogram h, double p) {
         return h.getTotalCount() == 0 ? 0 : h.getValueAtPercentile(p);
@@ -40,11 +52,23 @@ record IntervalRow(
                 Long.toString(epochSecond), Long.toString(tSecond), level, warmUp ? "1" : "0",
                 Long.toString(rated), Long.toString(duplicates), Long.toString(deadLetters), Long.toString(aggregates),
                 ms(p50Micros), ms(p90Micros), ms(p99Micros), ms(p999Micros), ms(maxMicros),
-                Long.toString(recordsBehind), behindMillis == null ? "" : String.format("%.3f", behindMillis),
-                ms(batchMaxMicros), ms(appendAgeP99Micros), ms(appendAgeMaxMicros), collectorViolation ? "1" : "0");
+                number(recordsBehind), behindMillis == null ? "" : String.format(java.util.Locale.ROOT, "%.3f", behindMillis),
+                ms(batchMaxMicros), ms(appendAgeP99Micros), ms(appendAgeMaxMicros), collectorViolation ? "1" : "0",
+                ratedLag.status(), aggregateLag.status(), number(ratedLag.sampledAtMicros()),
+                number(aggregateLag.sampledAtMicros()), number(lagSampleSkewMicros()),
+                number(ratedLag.recordsBehind()), number(aggregateLag.recordsBehind()));
+    }
+
+    Long lagSampleSkewMicros() {
+        return ratedLag.sampledAtMicros() == null || aggregateLag.sampledAtMicros() == null ? null
+                : Math.abs(ratedLag.sampledAtMicros() - aggregateLag.sampledAtMicros());
+    }
+
+    private static String number(Long value) {
+        return value == null ? "" : value.toString();
     }
 
     private static String ms(long micros) {
-        return String.format("%.3f", micros / 1_000.0);
+        return String.format(java.util.Locale.ROOT, "%.3f", micros / 1_000.0);
     }
 }

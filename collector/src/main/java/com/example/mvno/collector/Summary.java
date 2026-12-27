@@ -35,6 +35,7 @@ record Summary(
         AggregateCheck.Result aggregates,
         RecoveryAnalyzer.Result recovery,
         CollectorValidity.Result collector,
+        LagSampling lagSampling,
         LagSummary appendAgeInformational,
         Retention retention,
         Map<String, Long> undecodableRecords,
@@ -53,6 +54,10 @@ record Summary(
 
     /** Rated events (first deliveries) per second, by receive time, after warm-up. */
     record Throughput(double meanPerSecond, long peakPerSecond, long seconds) {
+    }
+
+    /** Counts of wall-second buckets, including warm-up and drain. */
+    record LagSampling(long pairedSeconds, long missingSeconds, long unknownSeconds, Long maxSampleSkewMicros) {
     }
 
     /** Partitions whose log start offset was above 0 at the end (retention deleted data during the run). */

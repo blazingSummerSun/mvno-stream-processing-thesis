@@ -21,7 +21,7 @@ final class AggregateCheck {
      */
     enum Status { MATCH, MATCH_EXCEPT_LATE, DIFFERENCE, NOT_APPLICABLE }
 
-    // Window keys: subscriber index (< 2^30) in the high bits, window start in ms relative to a base in the low 34 bits.
+    // The window occupies 34 bits and the subscriber index occupies 30 bits.
     private static final int WINDOW_BITS = 34;
     private static final long WINDOW_BASE_SHIFT_MS = 86_400_000L;
 
@@ -44,7 +44,10 @@ final class AggregateCheck {
         records++;
         aggregated = aggregated.plus(new TypeTotals(a.eventCount(), a.totalDurationSec(), a.totalBytes(),
                 a.totalSmsCount(), a.totalCostMicros()));
-        long key = (Long.parseLong(a.msisdn().substring(3)) << WINDOW_BITS) | (a.windowStart() / 1_000 - windowBaseMs);
+        long packed = (Long.parseLong(a.msisdn().substring(3)) << WINDOW_BITS)
+                | (a.windowStart() / 1_000 - windowBaseMs);
+        // Put the window first so nearby subscriber indices share Roaring containers.
+        long key = Long.rotateRight(packed, WINDOW_BITS);
         if (windowKeys.contains(key)) {
             duplicateWindows++;
             return true;

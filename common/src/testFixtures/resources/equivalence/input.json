@@ -1,0 +1,13 @@
+[
+  {"partition":0, "id":1, "subscriber":2, "timeMs":1000,   "type":"SMS",   "sms":1},
+  {"partition":0, "id":2, "subscriber":2, "timeMs":60000,  "type":"DATA",  "bytes":1048577},
+  {"partition":0,         "subscriber":2, "timeMs":180000, "raw":"null"},
+  {"partition":0, "id":3, "subscriber":2, "timeMs":59999,  "type":"VOICE", "seconds":60},
+  {"partition":0, "id":4, "subscriber":2, "timeMs":65000,  "type":"SMS",   "sms":2},
+  {"partition":0, "id":5, "subscriber":2, "timeMs":59998,  "type":"SMS",   "sms":3},
+  {"partition":1, "id":6, "subscriber":1, "timeMs":2000,   "type":"DATA",  "bytes":1},
+  {"partition":1, "id":7, "subscriber":1, "timeMs":180000, "type":"SMS",   "sms":1, "cell":""},
+  {"partition":1, "id":8, "subscriber":1, "timeMs":3000,   "type":"SMS",   "sms":1},
+  {"partition":0, "id":9, "subscriber":0, "timeMs":126000, "type":"SMS",   "sms":1, "cell":"FLUSH"},
+  {"partition":1, "id":10,"subscriber":0, "timeMs":126000, "type":"SMS",   "sms":1, "cell":"FLUSH"}
+]

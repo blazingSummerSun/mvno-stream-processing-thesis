@@ -31,6 +31,7 @@ final class CollectorValidity {
     private final Histogram batchTimes = new Histogram(DurationRecorder.MAX_MICROS, 3);
     private long samples;
     private long violations;
+    private long unavailableSeconds;
     private long maxRecordsBehind;
     private double maxBehindSeconds;
     private Long firstViolationEpochSecond;
@@ -56,9 +57,12 @@ final class CollectorValidity {
      * @param recordsBehind    records behind on all assigned partitions, summed
      */
     Sample sample(long epochSecond, long receivedInSecond, long recordsBehind, boolean afterWarmUp) {
-        recentCounts.addLast(receivedInSecond);
-        if (recentCounts.size() > RATE_WINDOW_SECONDS) {
-            recentCounts.removeFirst();
+        addReceived(receivedInSecond);
+        if (recentCounts.contains(-1L)) {
+            if (afterWarmUp) {
+                unavailableSeconds++;
+            }
+            return new Sample(recordsBehind, Double.NaN, null, false);
         }
         double rate = recentCounts.stream().mapToLong(Long::longValue).sum() / (double) recentCounts.size();
         Double behindSeconds = rate >= config.minRateForTime() ? recordsBehind / rate : null;
@@ -81,13 +85,35 @@ final class CollectorValidity {
         return new Sample(recordsBehind, rate, behindSeconds, violation && afterWarmUp);
     }
 
+    /** A negative received count means an entire reader's count is unavailable. */
+    void sampleUnavailable(long received, boolean afterWarmUp) {
+        addReceived(received);
+        if (afterWarmUp) {
+            unavailableSeconds++;
+        }
+    }
+
+    private void addReceived(long received) {
+        recentCounts.addLast(received);
+        if (recentCounts.size() > RATE_WINDOW_SECONDS) {
+            recentCounts.removeFirst();
+        }
+    }
+
+    void mergeBatchTimes(CollectorValidity reader) {
+        batchTimes.add(reader.batchTimes);
+    }
+
     record Result(boolean valid, List<String> reasons, long samples, long violatingSeconds,
-                  Long firstViolationEpochSecond, long maxRecordsBehind, double maxBehindMillis,
+                  long unavailableSeconds, Long firstViolationEpochSecond, long maxRecordsBehind, double maxBehindMillis,
                   LagSummary batchTime, long batchTimeAtPercentileMicros) {
     }
 
     Result result() {
         List<String> reasons = new ArrayList<>();
+        if (unavailableSeconds > 0) {
+            reasons.add("collector backlog check unavailable in " + unavailableSeconds + " s");
+        }
         if (violations > 0) {
             reasons.add("collector fell behind in " + violations + " s (records behind > "
                     + config.maxBehindTime().toMillis() + " ms of input, or > " + config.maxRecordsBehindLowRate()
@@ -100,7 +126,8 @@ final class CollectorValidity {
             reasons.add("collector fell behind: batch processing time p" + config.batchTimePercentile() + " = "
                     + atPercentile + " us > " + maxBatchMicros + " us");
         }
-        return new Result(reasons.isEmpty(), List.copyOf(reasons), samples, violations, firstViolationEpochSecond,
+        return new Result(reasons.isEmpty(), List.copyOf(reasons), samples, violations, unavailableSeconds,
+                firstViolationEpochSecond,
                 maxRecordsBehind, maxBehindSeconds * 1_000, LagSummary.of(batchTimes), atPercentile);
     }
 }

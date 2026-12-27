@@ -1,0 +1,3 @@
+subscribers: { count: 3 }
+referenceData: { seed: 7, tariffPlanCount: 1, peakHours: { start: "00:00", end: "00:00" } }
+window: { size: PT60S, allowedLateness: PT5S }

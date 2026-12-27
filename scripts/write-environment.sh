@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # Writes <run-dir>/environment.json: machine, Docker VM resources and disk, the resolved compose configuration of every
 # service (cpuset, cpus, mem_limit, JAVA_OPTS, ...), and image id + JDK of every experiment image. The collector embeds
-# it in summary.json. Usage: scripts/write-environment.sh <run-dir>   (requires jq; run with infra up)
+# it in summary.json. Usage: scripts/write-environment.sh <run-dir> [variant]   (requires jq; run with infra up)
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 RUN_DIR="$1"
-COMPOSE=(docker compose -f "$ROOT/infra/docker-compose.yml" --profile experiment --profile baseline)
+variant="${2:-baseline}"
+COMPOSE=(docker compose -f "$ROOT/infra/docker-compose.yml" --profile experiment --profile "$variant")
 mkdir -p "$RUN_DIR"
 
 if [[ "$(uname)" == "Darwin" ]]; then
@@ -28,7 +29,7 @@ disk=$(docker exec kafka df -Pk /var/lib/kafka/data | awk 'NR == 2 {printf "{\"t
 services=$("${COMPOSE[@]}" config --format json | jq '.services')
 
 images='{}'
-for service in generator collector pipeline-baseline; do
+for service in generator collector "pipeline-$variant"; do
   image="mvno/$service:dev"
   if docker image inspect "$image" >/dev/null 2>&1; then
     id=$(docker image inspect --format '{{.Id}}' "$image")

@@ -2,8 +2,7 @@ package com.example.mvno.collector;
 
 /**
  * When the collector stops. Normal end: flush events from every input partition have arrived in {@code rated-events}
- * (so every pipeline task has processed all input and closed all windows) and nothing arrived for the quiet period
- * (aggregates closed by the flush, stragglers). Otherwise a timeout ends the run, which is then incomplete.
+ * and both readers have drained the output after a common quiet period. The hard deadline applies during drain.
  * Times are {@code System.nanoTime()} values.
  */
 final class EndOfRun {
@@ -28,15 +27,18 @@ final class EndOfRun {
         lastRecordNanos = nowNanos;
     }
 
-    State state(long nowNanos, long flushSeen) {
-        long quiet = nowNanos - lastRecordNanos;
-        if (flushSeen >= flushExpected && quiet >= quietNanos) {
-            return State.DONE;
-        }
+    boolean readyToCheckDrain(long nowNanos, long flushSeen) {
+        return flushSeen >= flushExpected && nowNanos - lastRecordNanos >= quietNanos;
+    }
+
+    State state(long nowNanos, long flushSeen, boolean drained) {
         if (nowNanos - deadlineNanos >= 0) {
             return State.TIMEOUT;
         }
-        if (quiet >= idleNanos) {
+        if (drained && readyToCheckDrain(nowNanos, flushSeen)) {
+            return State.DONE;
+        }
+        if (nowNanos - lastRecordNanos >= idleNanos) {
             return State.IDLE_TIMEOUT;
         }
         return State.RUNNING;

@@ -3,6 +3,7 @@
 plugins {
     id("mvno.java-conventions")
     `java-library`
+    `java-test-fixtures`
 }
 
 dependencies {
@@ -21,4 +22,9 @@ dependencies {
     testImplementation(libs.kafka.clients)
     testImplementation(libs.hdrhistogram)
     testImplementation(libs.roaringbitmap)
+
+    testFixturesImplementation(libs.kafka.clients)
+    testFixturesImplementation(libs.assertj.core)
+    testFixturesImplementation(platform(libs.testcontainers.bom))
+    testFixturesImplementation(libs.testcontainers.kafka)
 }
